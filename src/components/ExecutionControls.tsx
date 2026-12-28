@@ -63,57 +63,57 @@ export const ExecutionControls: React.FC<ExecutionControlsProps> = ({
       : 'Getting ready';
 
   return (
-    <div className="glass-panel px-4 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 border-amber-400/20 shadow-xl">
+    <div className="bg-white border border-neutral-200 px-4 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-xs">
       {/* Left: Project status */}
       <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-900 border border-slate-700 shrink-0">
+        <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-neutral-50 border border-neutral-200 shrink-0">
           {isAwaitingApproval ? (
-            <ShieldAlert className="w-4 h-4 text-amber-400" />
+            <ShieldAlert className="w-4 h-4 text-[#B48418]" />
           ) : isFailed ? (
-            <AlertCircle className="w-4 h-4 text-rose-400" />
+            <AlertCircle className="w-4 h-4 text-rose-600" />
           ) : (
             <Activity
               className={`w-4 h-4 ${
                 isExecuting || isAwaitingClarification
-                  ? 'text-cyan-400'
+                  ? 'text-[#B48418]'
                   : canResumeCheckpoint
-                  ? 'text-amber-400'
-                  : 'text-amber-300'
+                  ? 'text-amber-600'
+                  : 'text-neutral-700'
               }`}
             />
           )}
         </div>
         <div className="min-w-0">
-          <div className="text-xs text-slate-400 flex flex-wrap items-center gap-1.5">
+          <div className="text-xs text-neutral-500 flex flex-wrap items-center gap-1.5">
             {advancedMode && (
               <>
                 <span className="font-mono uppercase tracking-wider">Controls</span>
-                <span className="text-slate-600">·</span>
+                <span className="text-neutral-300">·</span>
               </>
             )}
             <span
-              className={`font-medium ${
+              className={`font-semibold ${
                 isExecuting || isAwaitingClarification
-                  ? 'text-cyan-300'
+                  ? 'text-[#8B6608]'
                   : isAwaitingApproval || canResumeCheckpoint
-                  ? 'text-amber-300'
+                  ? 'text-amber-700'
                   : isFailed
-                  ? 'text-rose-400'
-                  : 'text-amber-200'
+                  ? 'text-rose-700'
+                  : 'text-emerald-700'
               }`}
             >
               {advancedMode ? mission.status.replace('_', ' ').toUpperCase() : friendlyStatus}
             </span>
             {advancedMode && mission.currentStage && (
               <>
-                <span className="text-slate-600 hidden sm:inline">·</span>
-                <span className="text-purple-300 font-mono hidden sm:inline">
+                <span className="text-neutral-300 hidden sm:inline">·</span>
+                <span className="text-neutral-700 font-mono hidden sm:inline">
                   {mission.currentStage}
                 </span>
               </>
             )}
           </div>
-          <p className="text-xs font-medium text-slate-100 truncate max-w-[200px] sm:max-w-sm font-sans">
+          <p className="text-xs font-medium text-neutral-950 truncate max-w-[200px] sm:max-w-sm">
             {mission.title}
           </p>
         </div>
@@ -125,7 +125,7 @@ export const ExecutionControls: React.FC<ExecutionControlsProps> = ({
           <button
             type="button"
             onClick={onPause}
-            className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 transition-all cursor-pointer"
+            className="min-h-[38px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 transition-colors cursor-pointer"
           >
             <Pause className="w-3.5 h-3.5 fill-current" />
             <span>Pause</span>
@@ -137,9 +137,9 @@ export const ExecutionControls: React.FC<ExecutionControlsProps> = ({
             <button
               type="button"
               onClick={onResume}
-              className="min-h-[40px] flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 transition-all cursor-pointer"
+              className="min-h-[38px] flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-semibold bg-neutral-950 hover:bg-neutral-800 text-white transition-colors cursor-pointer"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
+              <Play className="w-3.5 h-3.5 fill-current text-[#D4AF37]" />
               <span>Resume</span>
             </button>
 
@@ -147,9 +147,9 @@ export const ExecutionControls: React.FC<ExecutionControlsProps> = ({
               <button
                 type="button"
                 onClick={onStepNext}
-                className="min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-medium bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/40 transition-all cursor-pointer"
+                className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-medium bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-300 transition-colors cursor-pointer"
               >
-                <StepForward className="w-3.5 h-3.5" />
+                <StepForward className="w-3.5 h-3.5 text-[#B48418]" />
                 <span>Step Next</span>
               </button>
             )}
@@ -160,7 +160,7 @@ export const ExecutionControls: React.FC<ExecutionControlsProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/35 transition-all cursor-pointer"
+            className="min-h-[38px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
           >
             <Square className="w-3 h-3 fill-current" />
             <span>{advancedMode ? 'Cancel' : 'Stop'}</span>
@@ -171,9 +171,9 @@ export const ExecutionControls: React.FC<ExecutionControlsProps> = ({
           <button
             type="button"
             onClick={onRestart}
-            className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-all cursor-pointer"
+            className="min-h-[38px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium bg-white hover:bg-neutral-50 text-neutral-900 border border-neutral-300 transition-colors cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-3.5 h-3.5 text-[#B48418]" />
             <span>{advancedMode ? 'Rerun' : 'Run Again'}</span>
           </button>
         )}
@@ -181,9 +181,9 @@ export const ExecutionControls: React.FC<ExecutionControlsProps> = ({
 
       {/* Right: Speed Multipliers (Advanced Mode only) */}
       {advancedMode && (
-        <div className="flex items-center gap-2 border-l border-slate-800 pl-3">
-          <span className="text-[11px] font-mono text-slate-400 hidden md:inline">Speed:</span>
-          <div className="flex items-center gap-1 bg-slate-900/80 p-0.5 rounded-lg border border-slate-800">
+        <div className="flex items-center gap-2 border-l border-neutral-200 pl-3">
+          <span className="text-[11px] font-mono text-neutral-500 hidden md:inline">Speed:</span>
+          <div className="flex items-center gap-1 bg-neutral-100 p-0.5 rounded-lg border border-neutral-200">
             {[1, 2, 4].map((spd) => (
               <button
                 key={spd}
@@ -191,8 +191,8 @@ export const ExecutionControls: React.FC<ExecutionControlsProps> = ({
                 onClick={() => onSetSpeed(spd)}
                 className={`px-2 py-1 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
                   mission.executionSpeed === spd
-                    ? 'bg-purple-600 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-neutral-950 text-white shadow-xs'
+                    : 'text-neutral-600 hover:text-neutral-950'
                 }`}
               >
                 {spd}x

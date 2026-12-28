@@ -22,6 +22,7 @@ export default defineConfig(() => {
         'react/jsx-dev-runtime',
         'lucide-react',
         'canvas-confetti',
+        'd3',
         'firebase/app',
         'firebase/auth',
         'firebase/firestore',

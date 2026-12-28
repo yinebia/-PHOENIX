@@ -39,23 +39,23 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#08090E] text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-lg w-full bg-[#0D101D] border border-rose-500/40 rounded-2xl p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center gap-3 text-rose-400">
+        <div className="min-h-screen bg-white text-neutral-950 flex items-center justify-center p-6">
+          <div className="max-w-lg w-full bg-white border border-neutral-200 rounded-2xl p-6 space-y-4 shadow-sm">
+            <div className="flex items-center gap-3 text-rose-700">
               <AlertTriangle className="w-6 h-6 shrink-0" />
-              <h2 className="font-display font-bold text-lg text-white">
+              <h2 className="font-display font-bold text-lg text-neutral-950">
                 PHOENIX Workspace Interrupted
               </h2>
             </div>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              {this.state.errorMessage}
+            <p className="text-sm text-neutral-600 leading-relaxed">
+              Your workspace hit an unexpected interruption. Reloading restores your saved projects cleanly.
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white text-xs font-mono font-semibold flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-[#0A0A0A] hover:bg-neutral-800 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-4 h-4 text-[#C89B2B]" />
               <span>Reload Workspace</span>
             </button>
           </div>

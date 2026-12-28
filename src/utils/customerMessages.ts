@@ -5,7 +5,13 @@
  */
 
 const TECHNICAL_ERROR_PATTERN =
-  /calculator\s*(?:syntax\s*)?error|could not extract valid arithmetic|unexpected token|division by zero|modulo by zero|tool execution failed|no tokens to evaluate|unsupported character|typeerror|syntaxerror|econnreset|status\s*50\d|503\s*unavailable/i;
+  /calculator\s*(?:syntax\s*)?error|could not extract valid arithmetic|unexpected token|division by zero|modulo by zero|tool execution failed|no tokens to evaluate|unsupported character|typeerror|syntaxerror|referenceerror|econnreset|etimedout|enotfound|status\s*[45]\d\d|http\s*[45]\d\d|request failed\s*\(\d+\)|unexpected response from server|temporary warmup page|load failed|failed to fetch|networkerror|fetch failed|fallback_error|resource_exhausted|quota|rate[- ]?limit|api[- ]?key|gemini|google genai|permission_denied|unauthenticated|error\s*:\s*\{|\b(401|403|429|500|502|503|504)\b|stack\s*trace|at\s+\w+\s*\(/i;
+
+export function isTechnicalErrorText(rawError?: string): boolean {
+  const raw = String(rawError || '').trim();
+  if (!raw) return false;
+  return TECHNICAL_ERROR_PATTERN.test(raw);
+}
 
 export function toFriendlyCustomerError(rawError?: string, tool?: string): string {
   const raw = String(rawError || '').trim();
@@ -16,7 +22,7 @@ export function toFriendlyCustomerError(rawError?: string, tool?: string): strin
   if (!raw || TECHNICAL_ERROR_PATTERN.test(raw)) {
     return isCalc
       ? 'I used sensible estimates for the pricing step so we can keep moving.'
-      : 'This step hit a quick snag, so we paused safely with your saved work. Choose "Continue with estimates" to keep moving.';
+      : 'That step could not finish automatically right now, so your completed progress is saved. Choose "Continue with estimates" or try again.';
   }
 
   // Also scrub inline technical prefixes if any remain
@@ -39,3 +45,12 @@ export function toFriendlyRecoveryNote(rawNote?: string, tool?: string): string 
   }
   return raw;
 }
+
+export function toFriendlyChatError(rawError?: string): string {
+  const raw = String(rawError || '').trim();
+  if (!raw || TECHNICAL_ERROR_PATTERN.test(raw)) {
+    return 'PHOENIX could not complete that reply right now. Your message is still in the box so you can retry safely.';
+  }
+  return raw;
+}
+

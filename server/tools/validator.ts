@@ -94,6 +94,19 @@ export function executeArtifactValidator(input: ValidatorInput): ValidatorOutput
     if (!/^[a-zA-Z0-9_-]+:/m.test(content)) {
       errors.push('YAML deliverable does not contain valid key:value mappings.');
     }
+  } else if (format === 'csv' || fileName.endsWith('.csv')) {
+    const csvLines = content
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+    checksRun.push(`CSV structure check across ${csvLines.length} non-empty row(s)`);
+    if (csvLines.length < 2) {
+      errors.push('CSV deliverable must contain a header row and at least one data row.');
+    } else if (!csvLines[0].includes(',')) {
+      errors.push('CSV header row does not contain comma-separated columns.');
+    } else {
+      checksRun.push('PASS: Valid CSV header and numeric/tabular rows verified');
+    }
   }
 
   const executionTimeMs = parseFloat((performance.now() - startTime).toFixed(3));

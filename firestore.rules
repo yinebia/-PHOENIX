@@ -68,8 +68,9 @@ service cloud.firestore {
           'id', 'ownerId', 'title', 'goal', 'persona', 'executionDepth',
           'targetDeadline', 'status', 'currentStage', 'progress', 'currentStepId',
           'lastCheckpointStepId', 'understanding', 'clarificationAnswers',
-          'clarificationResolved', 'tasks', 'logs', 'artifactsSummary',
-          'report', 'responseFeedback', 'startedAt', 'endedAt', 'elapsedMs',
+          'clarificationResolved', 'attachments', 'tasks', 'logs', 'artifactsSummary',
+          'report', 'responseFeedback', 'versions', 'currentVersion', 'lastChangeSummary',
+          'startedAt', 'endedAt', 'elapsedMs',
           'executionSpeed', 'migratedFromGuest', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id == missionId
@@ -92,11 +93,15 @@ service cloud.firestore {
         && (!('understanding' in data) || (data.understanding is map && data.understanding.keys().size() <= 20))
         && (!('clarificationAnswers' in data) || (data.clarificationAnswers is map && data.clarificationAnswers.keys().size() <= 20))
         && (!('clarificationResolved' in data) || data.clarificationResolved is bool)
+        && (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 10))
         && (!('tasks' in data) || (data.tasks is list && data.tasks.size() <= 20 && (data.tasks.size() == 0 || data.tasks[0] is map)))
         && (!('logs' in data) || (data.logs is list && data.logs.size() <= 250 && (data.logs.size() == 0 || data.logs[0] is map)))
         && (!('artifactsSummary' in data) || (data.artifactsSummary is list && data.artifactsSummary.size() <= 30 && (data.artifactsSummary.size() == 0 || data.artifactsSummary[0] is map)))
         && (!('report' in data) || (data.report is map && data.report.keys().size() <= 40))
         && (!('responseFeedback' in data) || (data.responseFeedback is map && data.responseFeedback.keys().size() <= 40))
+        && (!('versions' in data) || (data.versions is list && data.versions.size() <= 10 && (data.versions.size() == 0 || data.versions[0] is map)))
+        && (!('currentVersion' in data) || (data.currentVersion is number && data.currentVersion >= 1 && data.currentVersion <= 100))
+        && (!('lastChangeSummary' in data) || (data.lastChangeSummary is string && data.lastChangeSummary.size() <= 1000))
         && (!('endedAt' in data) || (data.endedAt is string && data.endedAt.size() <= 40))
         && (!('elapsedMs' in data) || (data.elapsedMs is number && data.elapsedMs >= 0))
         && (!('migratedFromGuest' in data) || data.migratedFromGuest is bool)
@@ -112,7 +117,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'ownerId', 'missionId', 'name', 'format', 'content',
           'stepId', 'timestamp', 'isRealExecution', 'validated',
-          'validationSummary', 'createdAt', 'updatedAt'
+          'validationSummary', 'sourceLabel', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id == fileId
         && isValidId(data.ownerId) && data.ownerId == userId
@@ -125,6 +130,37 @@ service cloud.firestore {
         && (!('isRealExecution' in data) || data.isRealExecution is bool)
         && (!('validated' in data) || data.validated is bool)
         && (!('validationSummary' in data) || (data.validationSummary is string && data.validationSummary.size() <= 2000))
+        && (!('sourceLabel' in data) || (data.sourceLabel is string && data.sourceLabel.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMemoryState(data, userId, chatId) {
+      return data.keys().hasAll(['id', 'ownerId', 'messages', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'messages', 'conversationContext', 'clearedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == chatId && chatId == 'primary'
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && data.messages is list
+        && data.messages.size() <= 60
+        && (data.messages.size() == 0 || data.messages[0] is map)
+        && (!('conversationContext' in data) || (data.conversationContext is map && data.conversationContext.keys().size() <= 25))
+        && (!('clearedAt' in data) || (data.clearedAt is string && data.clearedAt.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedPrototype(data, prototypeId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'businessName', 'html', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'businessName', 'html', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == prototypeId
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
+        && data.html is string && data.html.size() >= 120 && data.html.size() <= 500000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -133,6 +169,32 @@ service cloud.firestore {
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isAdmin() || (isVerifiedEmail() && request.auth.uid == adminUid));
       allow list, create, update, delete: if false;
+    }
+
+    match /sharedPrototypes/{prototypeId} {
+      allow get: if isValidId(prototypeId);
+      allow list: if false;
+      allow create: if isValidId(prototypeId)
+        && isVerifiedOwner(incoming().ownerId)
+        && isValidSharedPrototype(incoming(), prototypeId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          exists(/databases/$(database)/documents/users/$(incoming().ownerId)) ||
+          existsAfter(/databases/$(database)/documents/users/$(incoming().ownerId))
+        );
+      allow update: if isValidId(prototypeId)
+        && isVerifiedOwner(existing().ownerId)
+        && isValidSharedPrototype(incoming(), prototypeId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(existing().ownerId))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'businessName', 'html', 'updatedAt'
+        ]);
+      allow delete: if isValidId(prototypeId) && isVerifiedOwner(existing().ownerId);
     }
 
     match /users/{userId} {
@@ -156,6 +218,35 @@ service cloud.firestore {
         ]);
       allow delete: if isValidId(userId) && isVerifiedOwner(userId);
 
+      match /chat/{chatId} {
+        allow get: if isValidId(userId) && isValidId(chatId) && isVerifiedOwner(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(chatId)
+          && isVerifiedOwner(userId)
+          && isValidChatMemoryState(incoming(), userId, chatId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            exists(/databases/$(database)/documents/users/$(userId)) ||
+            existsAfter(/databases/$(database)/documents/users/$(userId))
+          );
+        allow update: if isValidId(userId)
+          && isValidId(chatId)
+          && isVerifiedOwner(userId)
+          && isValidChatMemoryState(incoming(), userId, chatId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'messages', 'conversationContext', 'clearedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(chatId) && isVerifiedOwner(userId);
+      }
+
       match /missions/{missionId} {
         allow get: if isValidId(userId) && isValidId(missionId) && isVerifiedOwner(userId);
         allow list: if isValidId(userId) && isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
@@ -176,7 +267,6 @@ service cloud.firestore {
           && isValidMissionRecord(incoming(), userId, missionId)
           && incoming().id == existing().id
           && incoming().ownerId == existing().ownerId
-          && incoming().goal == existing().goal
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
@@ -184,25 +274,37 @@ service cloud.firestore {
             (
               !(existing().status in ['completed', 'cancelled']) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'title', 'status', 'currentStage', 'progress', 'currentStepId',
+                'title', 'goal', 'status', 'currentStage', 'progress', 'currentStepId',
                 'lastCheckpointStepId', 'understanding', 'clarificationAnswers',
-                'clarificationResolved', 'tasks', 'logs', 'artifactsSummary',
-                'report', 'responseFeedback', 'endedAt', 'elapsedMs',
-                'executionSpeed', 'updatedAt'
+                'clarificationResolved', 'attachments', 'tasks', 'logs', 'artifactsSummary',
+                'report', 'responseFeedback', 'versions', 'currentVersion', 'lastChangeSummary',
+                'endedAt', 'elapsedMs', 'executionSpeed', 'updatedAt'
               ])
             ) ||
-            // Action 2: Post-Completion Feedback Rating Update Only (Terminal State Locked)
+            // Action 2: Post-Completion / Cancelled Feedback Rating Update Only
             (
               existing().status in ['completed', 'cancelled'] &&
+              incoming().goal == existing().goal &&
               incoming().status == existing().status &&
               incoming().diff(existing()).affectedKeys().hasOnly(['responseFeedback', 'updatedAt'])
+            ) ||
+            // Action 3: Post-Completion / Failed Continuation, Improvement, or Version Restore
+            (
+              existing().status in ['completed', 'failed', 'paused'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'goal', 'status', 'currentStage', 'progress', 'currentStepId',
+                'lastCheckpointStepId', 'understanding', 'clarificationAnswers',
+                'clarificationResolved', 'attachments', 'tasks', 'logs', 'artifactsSummary',
+                'report', 'responseFeedback', 'versions', 'currentVersion', 'lastChangeSummary',
+                'endedAt', 'elapsedMs', 'executionSpeed', 'updatedAt'
+              ])
             )
           );
         allow delete: if isValidId(userId) && isValidId(missionId) && isVerifiedOwner(userId);
 
         match /files/{fileId} {
           allow get: if isValidId(userId) && isValidId(missionId) && isValidId(fileId) && isVerifiedOwner(userId);
-          allow list: if isValidId(userId) && isValidId(missionId) && isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+          allow list: if isValidId(userId) && isVerifiedOwner(userId) && isValidId(missionId) && existing().ownerId == request.auth.uid;
           allow create: if isValidId(userId)
             && isValidId(missionId)
             && isValidId(fileId)
@@ -227,7 +329,7 @@ service cloud.firestore {
             && incoming().updatedAt == request.time
             && exists(/databases/$(database)/documents/users/$(userId)/missions/$(missionId))
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'content', 'validated', 'validationSummary', 'isRealExecution', 'timestamp', 'updatedAt'
+              'content', 'validated', 'validationSummary', 'isRealExecution', 'sourceLabel', 'timestamp', 'updatedAt'
             ]);
           allow delete: if isValidId(userId) && isValidId(missionId) && isValidId(fileId) && isVerifiedOwner(userId);
         }

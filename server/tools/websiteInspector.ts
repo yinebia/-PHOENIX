@@ -247,6 +247,9 @@ export function inspectWebsitePrototype(content: string, fileName = 'website_pro
   if (placeholdersDetected.length > 0) {
     functionalChecks.push(`Preserved ${placeholdersDetected.length} distinct bracketed placeholder token(s) without inventing facts.`);
   }
+  if (/\(\s*(Estimated projection|Illustrative example|Starter checklist)\s*\)|badge-estimated/i.test(html)) {
+    functionalChecks.push('Intentional starter defaults and sample contact details are labeled transparently (Estimated projection).');
+  }
 
   const functionalPassed = functionalIssues.length === 0;
 

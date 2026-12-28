@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   Square,
+  RotateCcw,
   AlertCircle,
 } from 'lucide-react';
 import { ResponseFeedbackRating } from '../types/agent';
@@ -19,7 +20,7 @@ interface ResponseActionBarProps {
   label?: string;
   textToCopy: string;
   textToSpeak?: string;
-  currentRating?: ResponseFeedbackRating;
+  currentRating?: ResponseFeedbackRating | null;
   onRate?: (
     responseId: string,
     rating: ResponseFeedbackRating | null,
@@ -27,10 +28,13 @@ interface ResponseActionBarProps {
     snippet?: string
   ) => void;
   speechState: SpeechState;
+  disabled?: boolean;
   onSpeak?: (responseId: string, text: string, label?: string) => void;
   onPauseSpeech?: () => void;
   onResumeSpeech?: () => void;
   onStopSpeech?: () => void;
+  onReplaySpeech?: (responseId: string, text: string, label?: string) => void;
+  borderless?: boolean;
 }
 
 export const ResponseActionBar: React.FC<ResponseActionBarProps> = ({
@@ -41,16 +45,21 @@ export const ResponseActionBar: React.FC<ResponseActionBarProps> = ({
   currentRating,
   onRate,
   speechState,
+  disabled = false,
   onSpeak,
   onPauseSpeech,
   onResumeSpeech,
   onStopSpeech,
+  onReplaySpeech,
+  borderless = false,
 }) => {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const speakableText = textToSpeak ?? textToCopy;
+  const isAudioDisabled = disabled || !speakableText.trim();
   const isThisActive = speechState.activeId === responseId;
   const isPlayingThis = isThisActive && speechState.status === 'playing';
   const isPausedThis = isThisActive && speechState.status === 'paused';
+  const wasPlayedRecently = speechState.lastPlayedId === responseId && !isThisActive;
 
   const handleCopy = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -70,14 +79,24 @@ export const ResponseActionBar: React.FC<ResponseActionBarProps> = ({
   const handleVote = (e: React.MouseEvent, target: ResponseFeedbackRating) => {
     e.stopPropagation();
     if (!onRate) return;
-    // Toggle off if clicking already active vote so duplicate votes never inflate totals
     const nextRating = currentRating === target ? null : target;
     onRate(responseId, nextRating, label, textToCopy.slice(0, 140));
   };
 
+  const handleReplay = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (onReplaySpeech) {
+      onReplaySpeech(responseId, speakableText, label);
+    } else {
+      onSpeak?.(responseId, speakableText, label);
+    }
+  };
+
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-2 pt-2.5 mt-2.5 border-t border-slate-800/70 text-[11px] font-mono"
+      className={`flex flex-wrap items-center justify-between gap-2 text-xs ${
+        borderless ? 'pt-0.5' : 'pt-2.5 mt-2.5 border-t border-neutral-200'
+      }`}
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex flex-wrap items-center gap-1.5">
@@ -85,32 +104,138 @@ export const ResponseActionBar: React.FC<ResponseActionBarProps> = ({
         <button
           type="button"
           onClick={handleCopy}
-          title="Copy formatted response"
-          className={`px-2 py-1 rounded-md border flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+          title="Copy response"
+          className={`px-2.5 py-1 rounded-lg border flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
             copyState === 'copied'
-              ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-medium'
               : copyState === 'error'
-              ? 'bg-rose-950/70 border-rose-500/60 text-rose-300'
-              : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-100 hover:border-slate-700'
+              ? 'bg-rose-50 border-rose-300 text-rose-700'
+              : 'bg-white border-neutral-200 text-neutral-600 hover:text-neutral-950 hover:border-neutral-300 hover:bg-neutral-50'
           }`}
         >
           {copyState === 'copied' ? (
             <>
-              <Check className="w-3 h-3" />
+              <Check className="w-3.5 h-3.5" />
               <span>Copied</span>
             </>
           ) : copyState === 'error' ? (
             <>
-              <AlertCircle className="w-3 h-3" />
+              <AlertCircle className="w-3.5 h-3.5" />
               <span>Copy Failed</span>
             </>
           ) : (
             <>
-              <Copy className="w-3 h-3" />
+              <Copy className="w-3.5 h-3.5" />
               <span>Copy</span>
             </>
           )}
         </button>
+
+        {/* Listen / Pause / Resume / Stop / Replay Controls */}
+        {!speechState.supported ? (
+          <button
+            type="button"
+            disabled
+            title="Voice playback is not supported in this browser"
+            className="px-2.5 py-1 rounded-lg border bg-neutral-50 border-neutral-200 text-neutral-400 flex items-center gap-1.5 cursor-not-allowed whitespace-nowrap"
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+            <span>Voice unavailable</span>
+          </button>
+        ) : isPlayingThis ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPauseSpeech?.();
+              }}
+              className="px-2.5 py-1 rounded-lg border bg-[#C89B2B]/12 border-[#C89B2B]/50 text-[#8B6608] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Pause className="w-3.5 h-3.5" />
+              <span>Pause</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onStopSpeech?.();
+              }}
+              className="px-2.5 py-1 rounded-lg border bg-white border-neutral-200 text-neutral-700 hover:text-rose-700 hover:border-rose-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Square className="w-3 h-3" />
+              <span>Stop</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleReplay}
+              className="px-2.5 py-1 rounded-lg border bg-white border-neutral-200 text-neutral-600 hover:text-neutral-950 hover:border-neutral-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Replay</span>
+            </button>
+          </div>
+        ) : isPausedThis ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onResumeSpeech?.();
+              }}
+              className="px-2.5 py-1 rounded-lg border bg-[#C89B2B]/12 border-[#C89B2B]/50 text-[#8B6608] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>Resume</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onStopSpeech?.();
+              }}
+              className="px-2.5 py-1 rounded-lg border bg-white border-neutral-200 text-neutral-700 hover:text-rose-700 hover:border-rose-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Square className="w-3 h-3" />
+              <span>Stop</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleReplay}
+              className="px-2.5 py-1 rounded-lg border bg-white border-neutral-200 text-neutral-600 hover:text-neutral-950 hover:border-neutral-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Replay</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isAudioDisabled}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (isAudioDisabled) return;
+                onSpeak?.(responseId, speakableText, label);
+              }}
+              className="px-2.5 py-1 rounded-lg border bg-white border-neutral-200 text-neutral-600 hover:text-neutral-950 hover:border-[#C89B2B]/60 hover:bg-[#C89B2B]/5 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <Volume2 className="w-3.5 h-3.5 text-[#B48418]" />
+              <span>{disabled ? 'Finishing...' : 'Listen'}</span>
+            </button>
+            {wasPlayedRecently && !disabled && (
+              <button
+                type="button"
+                disabled={isAudioDisabled}
+                onClick={handleReplay}
+                className="px-2.5 py-1 rounded-lg border bg-white border-neutral-200 text-neutral-600 hover:text-neutral-950 hover:border-[#C89B2B]/60 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3 text-[#B48418]" />
+                <span>Replay</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Like & Dislike Quality Feedback Controls */}
         {onRate && (
@@ -120,13 +245,13 @@ export const ResponseActionBar: React.FC<ResponseActionBarProps> = ({
               onClick={(e) => handleVote(e, 'up')}
               aria-pressed={currentRating === 'up'}
               title="Helpful response"
-              className={`px-2 py-1 rounded-md border flex items-center gap-1 transition-colors cursor-pointer ${
+              className={`px-2 py-1 rounded-lg border flex items-center gap-1 transition-colors cursor-pointer ${
                 currentRating === 'up'
-                  ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300'
-                  : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-emerald-300 hover:border-slate-700'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-medium'
+                  : 'bg-white border-neutral-200 text-neutral-500 hover:text-emerald-700 hover:border-emerald-300'
               }`}
             >
-              <ThumbsUp className="w-3 h-3" />
+              <ThumbsUp className="w-3.5 h-3.5" />
               {currentRating === 'up' && <span>Liked</span>}
             </button>
             <button
@@ -134,97 +259,27 @@ export const ResponseActionBar: React.FC<ResponseActionBarProps> = ({
               onClick={(e) => handleVote(e, 'down')}
               aria-pressed={currentRating === 'down'}
               title="Needs improvement"
-              className={`px-2 py-1 rounded-md border flex items-center gap-1 transition-colors cursor-pointer ${
+              className={`px-2 py-1 rounded-lg border flex items-center gap-1 transition-colors cursor-pointer ${
                 currentRating === 'down'
-                  ? 'bg-rose-950/70 border-rose-500/60 text-rose-300'
-                  : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-rose-300 hover:border-slate-700'
+                  ? 'bg-rose-50 border-rose-300 text-rose-700 font-medium'
+                  : 'bg-white border-neutral-200 text-neutral-500 hover:text-rose-700 hover:border-rose-300'
               }`}
             >
-              <ThumbsDown className="w-3 h-3" />
+              <ThumbsDown className="w-3.5 h-3.5" />
               {currentRating === 'down' && <span>Flagged</span>}
             </button>
           </div>
         )}
-
-        {/* Listen / Speech Playback Controls */}
-        {!speechState.supported ? (
-          <button
-            type="button"
-            disabled
-            title="Text-to-speech is not supported in this browser"
-            className="px-2 py-1 rounded-md border bg-slate-950 border-slate-800/80 text-slate-600 flex items-center gap-1 cursor-not-allowed whitespace-nowrap"
-          >
-            <Volume2 className="w-3 h-3" />
-            <span>Voice N/A</span>
-          </button>
-        ) : isPlayingThis ? (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onPauseSpeech?.();
-              }}
-              className="px-2 py-1 rounded-md border bg-cyan-950/70 border-cyan-500/60 text-cyan-200 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Pause className="w-3 h-3" />
-              <span>Pause</span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onStopSpeech?.();
-              }}
-              className="px-2 py-1 rounded-md border bg-slate-900 border-slate-700 text-slate-300 hover:text-rose-300 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Square className="w-3 h-3" />
-              <span>Stop</span>
-            </button>
-          </div>
-        ) : isPausedThis ? (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onResumeSpeech?.();
-              }}
-              className="px-2 py-1 rounded-md border bg-cyan-950/70 border-cyan-500/60 text-cyan-200 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Play className="w-3 h-3" />
-              <span>Resume</span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onStopSpeech?.();
-              }}
-              className="px-2 py-1 rounded-md border bg-slate-900 border-slate-700 text-slate-300 hover:text-rose-300 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Square className="w-3 h-3" />
-              <span>Stop</span>
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSpeak?.(responseId, speakableText, label);
-            }}
-            className="px-2 py-1 rounded-md border bg-slate-900/80 border-slate-800 text-slate-400 hover:text-cyan-300 hover:border-cyan-700/60 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Volume2 className="w-3 h-3" />
-            <span>Listen</span>
-          </button>
-        )}
       </div>
 
       {isThisActive && (
-        <span className="text-[10px] text-cyan-300 font-semibold">
-          {speechState.status === 'playing' ? 'Speaking aloud...' : 'Speech paused'}
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#8B6608]">
+          <span
+            className={`w-1.5 h-1.5 rounded-full bg-[#C89B2B] ${
+              speechState.status === 'playing' ? 'animate-pulse' : ''
+            }`}
+          />
+          {speechState.status === 'playing' ? 'Speaking aloud...' : 'Playback paused'}
         </span>
       )}
     </div>

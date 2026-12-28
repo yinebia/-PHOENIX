@@ -3,50 +3,90 @@
  * - Uses strict safe DOM text rendering (textContent + createElement, ZERO innerHTML for customer content)
  * - Validates and safely constructs external https://wa.me/ WhatsApp links using encodeURIComponent
  * - Clearly labels customer inquiry form as a local prototype preview (never claims live submission/saving)
- * - Explicitly inventories all 8 placeholder fields needing real business details without fabrication
+ * - Respects user color palette overrides with a clean light-theme default unless dark mode is explicitly requested
+ * - Explicitly inventories placeholder fields needing real business details without fabrication
  */
+import { extractWebsiteSpecOverrides } from '../tools/requirementExtractor';
 
-export function buildNorthernStylePrototype(clarificationAnswers?: Record<string, string>): string {
+export function buildNorthernStylePrototype(
+  clarificationAnswers?: Record<string, string>,
+  goal = '',
+  businessProfile?: any
+): string {
   const answersText = clarificationAnswers
     ? Object.values(clarificationAnswers).join(' | ')
     : '';
+  const specs = extractWebsiteSpecOverrides(goal, clarificationAnswers, businessProfile);
+  const pal = specs.palette;
+  const escHtml = (v: string) =>
+    String(v || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
 
   const extractAns = (keywordRegex: RegExp, fallback: string) => {
     if (!clarificationAnswers) return fallback;
     for (const [q, a] of Object.entries(clarificationAnswers)) {
       if (keywordRegex.test(q) && a.trim()) {
-        return a.trim().replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return escHtml(a.trim());
       }
     }
     return fallback;
   };
 
-  const businessLocation = extractAns(/location|city|address|where/i, '[BUSINESS_LOCATION]');
-  const whatsappNumber = extractAns(/whatsapp|phone|number/i, '[WHATSAPP_NUMBER]');
-  const contactInfo = extractAns(/email|contact/i, '[CONTACT_INFO]');
+  const brandName =
+    (typeof businessProfile?.businessName === 'string' && businessProfile.businessName.trim()) ||
+    'Northern Style';
+  const safeBrandName = escHtml(brandName);
+  const businessLocation = escHtml(
+    extractAns(/location|city|address|where/i, specs.exactLocation || '[BUSINESS_LOCATION]')
+  );
+  const whatsappNumber = escHtml(
+    extractAns(/whatsapp|phone|number/i, specs.contactInfo.phone || '[WHATSAPP_NUMBER]')
+  );
+  const contactInfo = escHtml(
+    extractAns(/email|contact/i, specs.contactInfo.email || specs.contactInfo.phone || '[CONTACT_INFO]')
+  );
   const deliveryPolicy = extractAns(/delivery|return|shipping|policy/i, '[DELIVERY_AND_RETURN_POLICY]');
-  const extraNote = answersText ? 'Operator clarifications applied where supplied; remaining unprovided details are marked as placeholders.' : 'All unprovided business details remain explicitly marked as placeholders.';
+  const extraNote = answersText
+    ? 'Operator clarifications applied where supplied; remaining unprovided details are marked as placeholders.'
+    : 'All unprovided business details remain explicitly marked as placeholders.';
+
+  const noticeBg = pal.isDark ? '#1f172b' : pal.heroNoticeBg;
+  const noticeBorder = pal.isDark ? 'rgba(245, 158, 11, 0.45)' : pal.heroNoticeBorder;
+  const noticeInk = pal.isDark ? '#fde68a' : pal.heroNoticeInk;
+  const tokenInk = pal.isDark ? '#fde68a' : pal.accent;
+  const priceInk = pal.isDark ? '#fde68a' : pal.primary;
+  const previewBg = pal.isDark ? 'rgba(16, 185, 129, 0.08)' : pal.surfaceSoft;
+  const previewBorder = pal.isDark ? 'rgba(16, 185, 129, 0.35)' : pal.border;
+  const previewHeadingInk = pal.isDark ? '#6ee7b7' : pal.primary;
+  const previewTextInk = pal.isDark ? '#e2e8f0' : pal.text;
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Northern Style — Local Website Prototype (V2)</title>
+  <title>${safeBrandName} — Local Website Prototype (V2)</title>
   <style>
     :root {
-      --bg: #0c0a14;
-      --surface: #151224;
-      --surface-alt: #1e1933;
-      --border: #2f284d;
-      --text: #f5f3ff;
-      --muted: #b8b0d8;
-      --accent: #d97706;
-      --accent-soft: rgba(217, 119, 6, 0.16);
-      --brand: #9333ea;
-      --cyan: #22d3ee;
-      --emerald: #10b981;
-      --warn: #f59e0b;
+      --bg: ${pal.bg};
+      --surface: ${pal.surface};
+      --surface-alt: ${pal.surfaceSoft};
+      --border: ${pal.border};
+      --text: ${pal.text};
+      --muted: ${pal.muted};
+      --accent: ${pal.accent};
+      --accent-soft: ${pal.accentSoft};
+      --brand: ${pal.primary};
+      --brand-hover: ${pal.primaryHover};
+      --brand-ink: ${pal.primaryInk};
+      --badge-bg: ${pal.badgeBg};
+      --badge-ink: ${pal.badgeInk};
+      --badge-border: ${pal.badgeBorder};
+      --token-ink: ${tokenInk};
+      --price-ink: ${priceInk};
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
@@ -61,12 +101,13 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
 
     /* Prototype Notice Ribbon */
     .prototype-banner {
-      background: #1f172b;
-      border-bottom: 1px solid rgba(245, 158, 11, 0.45);
-      color: #fde68a;
+      background: ${noticeBg};
+      border-bottom: 1px solid ${noticeBorder};
+      color: ${noticeInk};
       font-size: 0.8125rem;
       padding: 0.55rem 1rem;
       text-align: center;
+      font-weight: 600;
     }
 
     /* Responsive Navigation */
@@ -74,7 +115,7 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
       position: sticky;
       top: 0;
       z-index: 40;
-      background: rgba(12, 10, 20, 0.92);
+      background: ${pal.headerBg};
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
     }
@@ -86,20 +127,36 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
       gap: 1rem;
     }
     .brand {
-      font-size: 1.2rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 1.15rem;
       font-weight: 800;
-      letter-spacing: 0.04em;
-      color: #fff;
+      letter-spacing: -0.01em;
+      color: var(--text);
     }
-    .brand span { color: var(--accent); }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: ${pal.brandMarkBg};
+      color: ${pal.brandMarkInk};
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+    }
+    .brand span.brand-accent { color: var(--brand); }
     .nav-links {
       display: flex;
       align-items: center;
       gap: 1.25rem;
       font-size: 0.9rem;
       color: var(--muted);
+      font-weight: 600;
     }
-    .nav-links a:hover, .nav-links a:focus-visible { color: #fff; }
+    .nav-links a:hover, .nav-links a:focus-visible { color: var(--brand); }
     .mobile-toggle {
       display: none;
       background: var(--surface-alt);
@@ -109,27 +166,33 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
       border-radius: 0.5rem;
       cursor: pointer;
       font-size: 0.85rem;
+      font-weight: 600;
     }
 
     /* Sections */
-    section { padding: 4rem 0; border-bottom: 1px solid rgba(47, 40, 77, 0.5); }
+    section { padding: 4rem 0; border-bottom: 1px solid var(--border); }
     .hero {
-      padding: 5rem 0 4rem;
-      background: radial-gradient(circle at top right, rgba(147, 51, 234, 0.22), transparent 55%),
-                  radial-gradient(circle at bottom left, rgba(217, 119, 6, 0.14), transparent 45%);
+      padding: 4.25rem 0 3.75rem;
+      background: ${pal.heroBg};
+      color: ${pal.heroInk};
     }
     .eyebrow {
       display: inline-block;
       font-size: 0.75rem;
       text-transform: uppercase;
-      letter-spacing: 0.12em;
-      color: var(--cyan);
-      margin-bottom: 0.75rem;
+      letter-spacing: 0.1em;
+      background: var(--badge-bg);
+      color: var(--badge-ink);
+      border: 1px solid var(--badge-border);
+      padding: 0.28rem 0.7rem;
+      border-radius: 999px;
+      margin-bottom: 0.9rem;
       font-weight: 700;
     }
-    h1 { font-size: clamp(2rem, 4.5vw, 3.25rem); line-height: 1.15; margin-bottom: 1rem; }
-    h2 { font-size: 1.75rem; margin-bottom: 0.5rem; }
-    .subtitle { color: var(--muted); max-width: 640px; font-size: 1.05rem; margin-bottom: 1.75rem; }
+    h1 { font-size: clamp(2rem, 4.5vw, 3.1rem); line-height: 1.15; margin-bottom: 1rem; color: ${pal.heroInk}; }
+    h2 { font-size: 1.75rem; margin-bottom: 0.5rem; color: var(--text); }
+    .subtitle { color: ${pal.heroMuted}; max-width: 640px; font-size: 1.02rem; margin-bottom: 1.75rem; }
+    section:not(.hero) .subtitle { color: var(--muted); }
     .cta-group { display: flex; flex-wrap: wrap; gap: 0.85rem; }
     .btn {
       display: inline-flex;
@@ -141,11 +204,12 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
       font-size: 0.9rem;
       cursor: pointer;
       border: 1px solid transparent;
-      transition: opacity 0.15s ease, transform 0.15s ease;
+      transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease;
     }
-    .btn-primary { background: linear-gradient(135deg, var(--brand), #4f46e5); color: #fff; }
-    .btn-secondary { background: var(--surface-alt); border-color: var(--border); color: var(--text); }
-    .btn:hover { opacity: 0.92; }
+    .btn-primary { background: var(--brand); color: var(--brand-ink); }
+    .btn-primary:hover { background: var(--brand-hover); }
+    .btn-secondary { background: var(--surface); border-color: var(--border); color: var(--text); }
+    .btn:hover { opacity: 0.94; }
 
     /* Placeholder Inventory Box */
     .checklist-box {
@@ -153,9 +217,9 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
       padding: 1.25rem;
       border-radius: 0.9rem;
       background: var(--surface);
-      border: 1px solid rgba(245, 158, 11, 0.4);
+      border: 1px solid ${noticeBorder};
     }
-    .checklist-title { font-size: 0.9rem; font-weight: 700; color: #fde68a; margin-bottom: 0.6rem; }
+    .checklist-title { font-size: 0.9rem; font-weight: 700; color: var(--text); margin-bottom: 0.6rem; }
     .checklist-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -165,14 +229,15 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
       color: var(--muted);
     }
     .checklist-grid li {
-      background: rgba(12, 10, 20, 0.65);
+      background: var(--surface-alt);
       border: 1px solid var(--border);
       border-radius: 0.5rem;
       padding: 0.45rem 0.65rem;
     }
     .placeholder-token {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      color: #fde68a;
+      color: var(--token-ink);
+      font-weight: 600;
       font-size: 0.78rem;
     }
 
@@ -190,8 +255,8 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
     }
     .filter-btn[aria-pressed="true"] {
       background: var(--brand);
-      border-color: #a855f7;
-      color: #fff;
+      border-color: var(--brand);
+      color: var(--brand-ink);
     }
     .catalogue-grid {
       display: grid;
@@ -208,11 +273,11 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
       justify-content: space-between;
       gap: 0.9rem;
     }
-    .product-card.selected { border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan); }
+    .product-card.selected { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
     .img-placeholder {
       height: 150px;
       border-radius: 0.6rem;
-      border: 1px dashed var(--border);
+      border: 1.5px dashed var(--border);
       background: var(--surface-alt);
       display: flex;
       align-items: center;
@@ -222,8 +287,8 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
       font-size: 0.8rem;
       color: var(--muted);
     }
-    .card-meta { font-size: 0.75rem; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.06em; }
-    .price-tag { font-weight: 700; color: #fde68a; font-family: ui-monospace, monospace; font-size: 0.9rem; }
+    .card-meta { font-size: 0.75rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
+    .price-tag { font-weight: 700; color: var(--price-ink); font-family: ui-monospace, monospace; font-size: 0.9rem; }
 
     /* Pricing Tiers */
     .pricing-grid {
@@ -267,18 +332,19 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
       font-size: 0.9rem;
       margin-bottom: 0.9rem;
     }
-    .error-msg { color: #fca5a5; font-size: 0.82rem; margin-bottom: 0.75rem; min-height: 1.1rem; }
+    .error-msg { color: #b91c1c; font-size: 0.82rem; margin-bottom: 0.75rem; min-height: 1.1rem; font-weight: 600; }
     .preview-box {
       margin-top: 1rem;
       padding: 1rem;
       border-radius: 0.65rem;
-      background: rgba(16, 185, 129, 0.08);
-      border: 1px solid rgba(16, 185, 129, 0.35);
+      background: ${previewBg};
+      border: 1px solid ${previewBorder};
       display: none;
     }
     .preview-box.visible { display: block; }
-    .preview-details { margin-top: 0.5rem; font-size: 0.85rem; color: #e2e8f0; white-space: pre-wrap; }
-    .wa-warning { margin-top: 0.6rem; font-size: 0.8rem; color: #fde68a; }
+    .preview-title { color: ${previewHeadingInk}; font-size: 0.88rem; }
+    .preview-details { margin-top: 0.5rem; font-size: 0.85rem; color: ${previewTextInk}; white-space: pre-wrap; }
+    .wa-warning { margin-top: 0.6rem; font-size: 0.8rem; color: var(--muted); }
 
     footer { padding: 2rem 0; font-size: 0.82rem; color: var(--muted); text-align: center; }
 
@@ -307,7 +373,12 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
 
   <header>
     <div class="container nav-row">
-      <a href="#home" class="brand">Northern <span>Style</span></a>
+      <a href="#home" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 4v10l-7 4-7-4V7l7-4z"/><path d="M12 12l7-5"/><path d="M12 12v9"/><path d="M12 12L5 7"/></svg>
+        </span>
+        <span>${safeBrandName}</span>
+      </a>
       <button type="button" id="mobileNavBtn" class="mobile-toggle" aria-expanded="false" aria-controls="primaryNav">
         Menu
       </button>
@@ -324,10 +395,10 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
   <main>
     <section id="home" class="hero">
       <div class="container">
-        <span class="eyebrow">Northern Style · Interactive Local Prototype</span>
+        <span class="eyebrow">${safeBrandName} · Interactive Local Prototype</span>
         <h1>Authentic Style Rooted in Craft, Built as a Safe Preview Storefront</h1>
         <p class="subtitle">
-          Browse Northern Style categories, review transparent US Dollar (USD) tier structures, and test a local customer inquiry preview. ${extraNote}
+          Browse ${safeBrandName} categories, review transparent US Dollar (USD) tier structures, and test a local customer inquiry preview. ${extraNote}
         </p>
         <div class="cta-group">
           <a href="#catalogue" class="btn btn-primary">Explore Catalogue</a>
@@ -506,7 +577,7 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
               Customer text is rendered safely via DOM textContent (immune to HTML/XSS injection).
             </p>
             <div id="inquiryPreviewBox" class="preview-box" aria-live="polite">
-              <strong style="color:#6ee7b7;font-size:0.88rem;">Local Prototype Preview Prepared (NOT Submitted or Saved Externally)</strong>
+              <strong class="preview-title">Local Prototype Preview Prepared (NOT Submitted or Saved Externally)</strong>
               <div id="inquiryPreviewText" class="preview-details"></div>
               <div style="margin-top:0.85rem;">
                 <a id="waSafeLink" href="#contact" class="btn btn-secondary" rel="noopener noreferrer">WhatsApp Link Disabled (Placeholder Number)</a>
@@ -521,7 +592,7 @@ export function buildNorthernStylePrototype(clarificationAnswers?: Record<string
 
   <footer>
     <div class="container">
-      Northern Style · Audited Local Website Prototype (V2) · Not Yet Publicly Deployed
+      ${safeBrandName} · Audited Local Website Prototype (V2) · Not Yet Publicly Deployed
     </div>
   </footer>
 

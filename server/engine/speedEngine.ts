@@ -83,7 +83,7 @@ export function selectFastModelForTask(
   if (executionDepth === 'Deep Rigor' && isHtml) {
     return 'gemini-4-hydrogen';
   }
-  return 'gemini-3.1-flash-lite';
+  return 'gemini-3.5-flash-lite';
 }
 
 /**
@@ -331,7 +331,7 @@ export function assessDeadlineFeasibility(
       estimatedParallelMs: dagSummary.estimatedParallelMs,
       estimatedSequentialMs: dagSummary.estimatedSequentialMs,
       explanation: `Requested deadline (${(targetMs / 1000).toFixed(1)}s) is ${gapSec}s faster than realistic API & deterministic verification latency (~${(fastestAchievableMs / 1000).toFixed(1)}s minimum) without skipping quality or security checks.`,
-      alternativePlan: `Execute ${dagSummary.totalWaves} parallel wave(s) using gemini-3.1-flash-lite + deterministic tools (~${(fastestAchievableMs / 1000).toFixed(1)}s total) while keeping full artifact validation intact.`,
+      alternativePlan: `Execute ${dagSummary.totalWaves} parallel wave(s) using gemini-3.5-flash-lite + deterministic tools (~${(fastestAchievableMs / 1000).toFixed(1)}s total) while keeping full artifact validation intact.`,
     };
   }
 

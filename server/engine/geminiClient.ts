@@ -1,8 +1,8 @@
 import { GoogleGenAI } from '@google/genai';
 
-export type FreeTierGeminiModel = 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen';
+export type FreeTierGeminiModel = 'gemini-3.5-flash-lite' | 'gemini-4-hydrogen';
 
-export const FAST_TEXT_MODEL: FreeTierGeminiModel = 'gemini-3.1-flash-lite';
+export const FAST_TEXT_MODEL: FreeTierGeminiModel = 'gemini-3.5-flash-lite';
 export const SEARCH_GROUNDED_MODEL: FreeTierGeminiModel = 'gemini-4-hydrogen';
 
 function resolveExternalTimeoutMs(): number {
@@ -60,7 +60,7 @@ const DEFAULT_QUOTA_COOLDOWN_MS = 10 * 60 * 1000;
 const TIMEOUT_DEGRADED_COOLDOWN_MS = 2 * 60 * 1000;
 
 const modelStates: Record<FreeTierGeminiModel, InternalModelState> = {
-  'gemini-3.1-flash-lite': {
+  'gemini-3.5-flash-lite': {
     cooldownUntil: 0,
     cooldownReason: null,
     consecutiveTimeouts: 0,
@@ -147,11 +147,12 @@ export function classifyGeminiError(err: any): ClassifiedGeminiError {
     /model.*not found|NOT_FOUND.*models\//i.test(rawMessage)
   ) {
     const isModelNotFound = numericStatus === 404 || /NOT_FOUND|model.*not found/i.test(rawMessage);
+    const isUnsupportedOrArg = numericStatus === 400 || /unsupported|INVALID_ARGUMENT/i.test(rawMessage);
     return {
       kind: 'AUTH_CONFIG',
       statusCode: isModelNotFound ? 404 : 400,
       retryableSameModel: false,
-      allowModelFailover: isModelNotFound,
+      allowModelFailover: isModelNotFound || isUnsupportedOrArg,
       userMessage:
         'The AI request used an unsupported model or format. Switching to a supported model or adjusting inputs is required.',
       rawMessage,
@@ -225,7 +226,7 @@ export function isModelInCooldown(model: FreeTierGeminiModel): boolean {
 
 export function canCallAnyGeminiModel(ai: GoogleGenAI | null): boolean {
   if (!ai) return false;
-  return !isModelInCooldown('gemini-3.1-flash-lite') || !isModelInCooldown('gemini-4-hydrogen');
+  return !isModelInCooldown('gemini-3.5-flash-lite') || !isModelInCooldown('gemini-4-hydrogen');
 }
 
 export function markModelFailure(model: FreeTierGeminiModel, classified: ClassifiedGeminiError, context: string): void {
@@ -236,15 +237,9 @@ export function markModelFailure(model: FreeTierGeminiModel, classified: Classif
   if (classified.kind === 'QUOTA_EXHAUSTED') {
     const delayMs = classified.retryDelayMs || DEFAULT_QUOTA_COOLDOWN_MS;
     const nextUntil = Date.now() + delayMs;
-    const alreadyCooling = Date.now() < st.cooldownUntil;
     if (nextUntil > st.cooldownUntil) {
       st.cooldownUntil = nextUntil;
       st.cooldownReason = `Quota cooldown (${Math.round(delayMs / 1000)}s)`;
-    }
-    if (!alreadyCooling) {
-      console.warn(
-        `[PHOENIX GEMINI] Model ${model} reached free-tier quota at ${context}. Cooldown ${Math.round(delayMs / 1000)}s.`
-      );
     }
     return;
   }
@@ -254,9 +249,6 @@ export function markModelFailure(model: FreeTierGeminiModel, classified: Classif
     if (st.consecutiveTimeouts >= 2) {
       st.cooldownUntil = Date.now() + TIMEOUT_DEGRADED_COOLDOWN_MS;
       st.cooldownReason = `Temporary latency guard (${Math.round(TIMEOUT_DEGRADED_COOLDOWN_MS / 1000)}s after ${st.consecutiveTimeouts} timeouts)`;
-      console.warn(
-        `[PHOENIX GEMINI] Model ${model} hit ${st.consecutiveTimeouts} consecutive timeouts (${context}). Failing over to alternate model for ${Math.round(TIMEOUT_DEGRADED_COOLDOWN_MS / 1000)}s.`
-      );
     }
   }
 }
@@ -282,7 +274,7 @@ export function getGeminiHealthSummary(ai: GoogleGenAI | null): {
 } {
   const now = Date.now();
   const models: ModelHealthSnapshot[] = (
-    ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'] as FreeTierGeminiModel[]
+    ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as FreeTierGeminiModel[]
   ).map((model) => {
     const st = modelStates[model];
     const cooldownActive = now < st.cooldownUntil;
@@ -322,6 +314,7 @@ export interface ResilientGeminiOptions<T> {
   timeoutMs: number;
   fallbackTimeoutMs?: number;
   maxTransientRetries?: number;
+  retryBeforeFailover?: boolean;
   baseBackoffMs?: number;
   execute: (model: FreeTierGeminiModel, timeoutMs: number) => Promise<T>;
 }
@@ -363,6 +356,7 @@ export async function runGeminiWithResilience<T>(
     timeoutMs,
     fallbackTimeoutMs = timeoutMs,
     maxTransientRetries = EXTERNAL_MAX_RETRIES,
+    retryBeforeFailover = false,
     baseBackoffMs = 350,
     execute,
   } = opts;
@@ -457,7 +451,7 @@ export async function runGeminiWithResilience<T>(
         if (
           classified.retryableSameModel &&
           attempt < retriesForThisModel &&
-          !(classified.kind === 'TIMEOUT' && hasAlternateHealthyModel)
+          (retryBeforeFailover || !(classified.kind === 'TIMEOUT' && hasAlternateHealthyModel))
         ) {
           const jitter = Math.floor(Math.random() * 140);
           const backoff = baseBackoffMs * Math.pow(2, attempt) + jitter;

@@ -27,6 +27,7 @@ import {
 } from '../types/agent';
 import { SpeechState } from '../utils/speech';
 import { ResponseActionBar } from './ResponseActionBar';
+import { SubAgentReasoningGraph } from './SubAgentReasoningGraph';
 
 interface TaskPlannerViewProps {
   mission: Mission;
@@ -42,6 +43,7 @@ interface TaskPlannerViewProps {
   onPauseSpeech?: () => void;
   onResumeSpeech?: () => void;
   onStopSpeech?: () => void;
+  onReplaySpeech?: (responseId: string, text: string, label?: string) => void;
 }
 
 export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
@@ -53,6 +55,7 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
   onPauseSpeech,
   onResumeSpeech,
   onStopSpeech,
+  onReplaySpeech,
 }) => {
   const [viewMode, setViewMode] = useState<'cards' | 'dag'>('cards');
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(
@@ -63,6 +66,7 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
     supported: false,
     status: 'idle',
     activeId: null,
+    lastPlayedId: null,
     isSequence: false,
     queueIndex: 0,
     queueTotal: 0,
@@ -74,50 +78,49 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
   const getStatusIcon = (status: Task['status']) => {
     switch (status) {
       case 'completed':
-        return <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />;
+        return <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />;
+      case 'simulated':
+        return <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0" />;
       case 'running':
         return (
           <div className="relative flex items-center justify-center shrink-0">
-            <div className="w-5 h-5 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
-            <div className="absolute w-2 h-2 rounded-full bg-cyan-400" />
+            <div className="w-5 h-5 rounded-full border-2 border-[#C89B2B] border-t-transparent animate-spin" />
+            <div className="absolute w-2 h-2 rounded-full bg-[#C89B2B]" />
           </div>
         );
       case 'retrying':
         return (
           <div className="relative flex items-center justify-center shrink-0">
-            <div className="w-5 h-5 rounded-full border-2 border-amber-400 border-t-transparent animate-spin" />
-            <div className="absolute w-2 h-2 rounded-full bg-amber-400" />
+            <div className="w-5 h-5 rounded-full border-2 border-amber-600 border-t-transparent animate-spin" />
+            <div className="absolute w-2 h-2 rounded-full bg-amber-600" />
           </div>
         );
       case 'awaiting_approval':
-        return <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 animate-pulse" />;
+        return <ShieldAlert className="w-5 h-5 text-[#B48418] shrink-0 animate-pulse" />;
       case 'skipped':
-        return <SkipForward className="w-5 h-5 text-slate-400 shrink-0" />;
+        return <SkipForward className="w-5 h-5 text-neutral-400 shrink-0" />;
       case 'paused':
-        return <Clock className="w-5 h-5 text-amber-400 shrink-0" />;
+        return <Clock className="w-5 h-5 text-[#B48418] shrink-0" />;
       case 'failed':
-        return <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />;
+        return <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />;
       default:
-        return <Circle className="w-5 h-5 text-slate-600 shrink-0" />;
+        return <Circle className="w-5 h-5 text-neutral-300 shrink-0" />;
     }
   };
 
   const getStageBadgeColor = (stage?: PhoenixStage) => {
     switch (stage) {
       case 'UNDERSTAND':
-        return 'text-cyan-300 bg-cyan-950/70 border-cyan-700/50';
       case 'STRATEGISE':
-        return 'text-purple-300 bg-purple-950/70 border-purple-700/50';
       case 'EXECUTE':
-        return 'text-indigo-300 bg-indigo-950/70 border-indigo-700/50';
       case 'COORDINATE':
-        return 'text-sky-300 bg-sky-950/70 border-sky-700/50';
+        return 'text-neutral-800 bg-neutral-100 border-neutral-200';
       case 'VERIFY_RECOVER':
-        return 'text-amber-300 bg-amber-950/70 border-amber-700/50';
+        return 'text-[#8B6608] bg-amber-50 border-[#C89B2B]/40';
       case 'DELIVER':
-        return 'text-emerald-300 bg-emerald-950/70 border-emerald-700/50';
+        return 'text-emerald-800 bg-emerald-50 border-emerald-200';
       default:
-        return 'text-slate-400 bg-slate-800 border-slate-700';
+        return 'text-neutral-600 bg-neutral-100 border-neutral-200';
     }
   };
 
@@ -132,56 +135,55 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
       {/* Stage 1 & 2: Understand & Strategise Intelligence Card */}
       {mission.understanding && (
         <div
-          className={`glass-panel p-5 sm:p-6 rounded-2xl space-y-4 transition-all ${
+          className={`bg-white border rounded-2xl p-5 sm:p-6 space-y-4 transition-all shadow-xs ${
             isUnderstandingSpeaking
-              ? 'border-cyan-400/80 ring-1 ring-cyan-400/50 bg-cyan-950/15'
-              : 'border-cyan-500/25'
+              ? 'border-[#C89B2B] ring-2 ring-[#C89B2B]/15'
+              : 'border-neutral-200'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Brain className="w-4 h-4 text-cyan-400" />
-              <h3 className="font-display font-bold text-sm text-white uppercase tracking-wider">
+              <Brain className="w-4 h-4 text-[#B48418]" />
+              <h3 className="font-semibold text-sm text-neutral-950 uppercase tracking-wider">
                 Stage 1 &amp; 2 · Goal Understanding &amp; Strategy
               </h3>
             </div>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800/60">
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-50 text-[#8B6608] border border-[#C89B2B]/35 font-semibold">
               INTENTION ANALYSIS
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-            <div className="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1.5">
-              <div className="text-[10px] font-mono text-cyan-400 uppercase font-semibold">
+            <div className="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1.5">
+              <div className="text-[10px] font-mono text-[#8B6608] uppercase font-semibold">
                 Intended Outcome
               </div>
-              <p className="text-slate-200 font-sans leading-relaxed">
+              <p className="text-neutral-800 font-sans leading-relaxed">
                 {mission.understanding.intendedOutcome}
               </p>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1.5">
-              <div className="text-[10px] font-mono text-purple-400 uppercase font-semibold flex items-center gap-1">
+            <div className="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1.5">
+              <div className="text-[10px] font-mono text-[#8B6608] uppercase font-semibold flex items-center gap-1">
                 <Compass className="w-3 h-3" />
                 Strategic Approach
               </div>
-              <p className="text-slate-200 font-sans leading-relaxed">
+              <p className="text-neutral-800 font-sans leading-relaxed">
                 {mission.understanding.strategySummary}
               </p>
             </div>
           </div>
 
-          {/* Supplied Facts & Contradiction Alerts */}
           {(mission.understanding.suppliedInformation?.length ||
             mission.understanding.contradictionsDetected?.length) && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               {mission.understanding.suppliedInformation &&
                 mission.understanding.suppliedInformation.length > 0 && (
-                  <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-800/40 space-y-1">
-                    <span className="text-[10px] font-mono text-emerald-300 uppercase font-semibold block">
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+                    <span className="text-[10px] font-mono text-emerald-800 uppercase font-semibold block">
                       User-Supplied Requirements Extracted
                     </span>
-                    <ul className="space-y-1 text-emerald-100/90 font-sans">
+                    <ul className="space-y-1 text-emerald-950 font-sans">
                       {mission.understanding.suppliedInformation.map((info, idx) => (
                         <li key={idx}>• {info}</li>
                       ))}
@@ -191,11 +193,11 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
 
               {mission.understanding.contradictionsDetected &&
                 mission.understanding.contradictionsDetected.length > 0 && (
-                  <div className="p-3 rounded-xl bg-rose-950/25 border border-rose-700/50 space-y-1">
-                    <span className="text-[10px] font-mono text-rose-300 uppercase font-semibold block">
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-1">
+                    <span className="text-[10px] font-mono text-rose-800 uppercase font-semibold block">
                       Contradictions Detected in Goal
                     </span>
-                    <ul className="space-y-1 text-rose-200 font-sans">
+                    <ul className="space-y-1 text-rose-900 font-sans">
                       {mission.understanding.contradictionsDetected.map((c, idx) => (
                         <li key={idx}>! {c}</li>
                       ))}
@@ -206,38 +208,40 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-1">
-              <span className="text-[10px] font-mono text-amber-300 uppercase font-semibold block">
+            <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1">
+              <span className="text-[10px] font-mono text-[#8B6608] uppercase font-semibold block">
                 Resource Constraints
               </span>
-              <ul className="space-y-1 text-slate-300 font-sans">
+              <ul className="space-y-1 text-neutral-700 font-sans">
                 {mission.understanding.resourceConstraints.map((c, idx) => (
                   <li key={idx}>• {c}</li>
                 ))}
               </ul>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-1">
-              <span className="text-[10px] font-mono text-emerald-300 uppercase font-semibold block">
+            <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1">
+              <span className="text-[10px] font-mono text-emerald-800 uppercase font-semibold block">
                 Opportunities
               </span>
-              <ul className="space-y-1 text-slate-300 font-sans">
+              <ul className="space-y-1 text-neutral-700 font-sans">
                 {mission.understanding.opportunities.map((o, idx) => (
                   <li key={idx}>+ {o}</li>
                 ))}
               </ul>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-1">
-              <span className="text-[10px] font-mono text-rose-300 uppercase font-semibold block">
+            <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1">
+              <span className="text-[10px] font-mono text-rose-800 uppercase font-semibold block">
                 Risks &amp; Unprovided Placeholders
               </span>
-              <ul className="space-y-1 text-slate-300 font-sans">
+              <ul className="space-y-1 text-neutral-700 font-sans">
                 {mission.understanding.risks.map((r, idx) => (
                   <li key={`r-${idx}`}>! {r}</li>
                 ))}
                 {mission.understanding.missingInformation.map((m, idx) => (
-                  <li key={`m-${idx}`} className="text-slate-400">? {m}</li>
+                  <li key={`m-${idx}`} className="text-neutral-500">
+                    ? {m}
+                  </li>
                 ))}
               </ul>
             </div>
@@ -256,22 +260,23 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
             onPauseSpeech={onPauseSpeech}
             onResumeSpeech={onResumeSpeech}
             onStopSpeech={onStopSpeech}
+            onReplaySpeech={onReplaySpeech}
           />
         </div>
       )}
 
       {/* Parallel DAG Speed & Deadline Intelligence Card */}
       {(dagAnalysis || deadlineAssessment) && (
-        <div className="glass-panel p-5 rounded-2xl border-cyan-500/25 space-y-4">
+        <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-cyan-400" />
-              <h3 className="font-display font-bold text-sm text-white uppercase tracking-wider">
+              <Zap className="w-4 h-4 text-[#B48418]" />
+              <h3 className="font-semibold text-sm text-neutral-950 uppercase tracking-wider">
                 Parallel Wave &amp; Critical-Path Optimization
               </h3>
             </div>
             {dagAnalysis && (
-              <span className="text-[11px] font-mono px-2.5 py-0.5 rounded bg-cyan-950/70 text-cyan-300 border border-cyan-700/50 tabular-nums">
+              <span className="text-[11px] font-mono px-2.5 py-0.5 rounded bg-neutral-100 text-neutral-800 border border-neutral-200 tabular-nums">
                 {dagAnalysis.totalWaves} Wave(s) · Max Concurrency: {dagAnalysis.maxParallelism}x
               </span>
             )}
@@ -279,28 +284,29 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
 
           {dagAnalysis && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800">
-                <span className="text-[10px] text-slate-400 uppercase block">Sequential Est.</span>
-                <span className="text-slate-200 font-bold text-sm tabular-nums">
+              <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200">
+                <span className="text-[10px] text-neutral-500 uppercase block">Sequential Est.</span>
+                <span className="text-neutral-950 font-bold text-sm tabular-nums">
                   {(dagAnalysis.estimatedSequentialMs / 1000).toFixed(1)}s
                 </span>
               </div>
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-cyan-800/40">
-                <span className="text-[10px] text-cyan-400 uppercase block">Parallel Wave Est.</span>
-                <span className="text-cyan-200 font-bold text-sm tabular-nums">
+              <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200">
+                <span className="text-[10px] text-[#8B6608] uppercase block">Parallel Wave Est.</span>
+                <span className="text-neutral-950 font-bold text-sm tabular-nums">
                   {(dagAnalysis.estimatedParallelMs / 1000).toFixed(1)}s
                 </span>
               </div>
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-emerald-800/40">
-                <span className="text-[10px] text-emerald-400 uppercase block">Est. Time Saved</span>
-                <span className="text-emerald-300 font-bold text-sm tabular-nums">
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                <span className="text-[10px] text-emerald-800 uppercase block">Est. Time Saved</span>
+                <span className="text-emerald-900 font-bold text-sm tabular-nums">
                   {(dagAnalysis.estimatedTimeSavedMs / 1000).toFixed(1)}s
                 </span>
               </div>
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-purple-800/40">
-                <span className="text-[10px] text-purple-300 uppercase block">Critical Path</span>
-                <span className="text-purple-200 font-bold text-sm tabular-nums">
-                  {dagAnalysis.criticalPathIds.length} steps ({(dagAnalysis.criticalPathEstimateMs / 1000).toFixed(1)}s)
+              <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200">
+                <span className="text-[10px] text-neutral-500 uppercase block">Critical Path</span>
+                <span className="text-neutral-950 font-bold text-sm tabular-nums">
+                  {dagAnalysis.criticalPathIds.length} steps (
+                  {(dagAnalysis.criticalPathEstimateMs / 1000).toFixed(1)}s)
                 </span>
               </div>
             </div>
@@ -310,32 +316,32 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
             <div
               className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
                 deadlineAssessment.realistic
-                  ? 'bg-emerald-950/20 border-emerald-700/40 text-emerald-100'
-                  : 'bg-amber-950/30 border-amber-500/50 text-amber-100'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                  : 'bg-amber-50 border-amber-200 text-amber-950'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] font-bold">
                 <span className="flex items-center gap-1.5">
                   {deadlineAssessment.realistic ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                   ) : (
-                    <AlertTriangle className="w-4 h-4 text-amber-400" />
+                    <AlertTriangle className="w-4 h-4 text-[#B48418]" />
                   )}
                   <span>
                     Deadline Target ({deadlineAssessment.requestedDeadline}):{' '}
                     {deadlineAssessment.realistic ? 'FEASIBLE' : 'UNREALISTIC WITHOUT COMPROMISE'}
                   </span>
                 </span>
-                <span className="text-slate-300 tabular-nums">
+                <span className="text-neutral-700 tabular-nums">
                   Fastest Safe Est: {(deadlineAssessment.fastestAchievableMs / 1000).toFixed(1)}s
                 </span>
               </div>
-              <p className="font-sans leading-relaxed text-slate-200">
+              <p className="font-sans leading-relaxed text-neutral-800">
                 {deadlineAssessment.explanation}
               </p>
               {deadlineAssessment.alternativePlan && (
-                <p className="font-sans text-[11px] text-cyan-200 border-t border-slate-800/80 pt-1.5">
-                  <strong className="font-mono text-cyan-300">Fastest Safe Alternative:</strong>{' '}
+                <p className="font-sans text-[11px] text-neutral-700 border-t border-neutral-200 pt-1.5">
+                  <strong className="font-mono text-neutral-950">Fastest Safe Alternative:</strong>{' '}
                   {deadlineAssessment.alternativePlan}
                 </p>
               )}
@@ -344,119 +350,101 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
         </div>
       )}
 
-      {/* Header bar with summary & view toggle */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 glass-panel p-4 rounded-xl border-purple-900/30">
-        <div>
-          <div className="flex items-center gap-2">
-            <GitBranch className="w-4 h-4 text-cyan-400" />
-            <h3 className="font-display font-bold text-base text-slate-100">
-              Six-Stage Coordinated Execution Graph
-            </h3>
-            <span className="text-xs font-mono text-purple-300 px-2 py-0.5 rounded bg-purple-950/80 border border-purple-800/40">
-              {mission.tasks.length} Steps
-            </span>
-          </div>
-          <p className="text-xs text-slate-400 mt-1 font-sans">
-            Distinguishes genuine backend tools, Gemini synthesis deliverables, simulated workflows, and human approval gates.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end">
-          <div className="flex items-center p-0.5 rounded-lg bg-slate-900 border border-slate-800">
-            <button
-              onClick={() => setViewMode('cards')}
-              className={`px-3 py-1 rounded text-xs font-mono transition-all ${
-                viewMode === 'cards'
-                  ? 'bg-purple-600 text-white font-semibold'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Step Cards
-            </button>
-            <button
-              onClick={() => setViewMode('dag')}
-              className={`px-3 py-1 rounded text-xs font-mono transition-all ${
-                viewMode === 'dag'
-                  ? 'bg-purple-600 text-white font-semibold'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Interactive Flow
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* DAG Flow Visualizer View */}
-      {viewMode === 'dag' && (
-        <div className="glass-panel p-6 rounded-2xl border-purple-500/20 overflow-x-auto">
-          <div className="min-w-[720px] flex items-center justify-between relative py-6 gap-2">
-            <div className="absolute top-1/2 left-8 right-8 h-0.5 bg-gradient-to-r from-purple-800 via-indigo-700 to-cyan-800 -translate-y-1/2 z-0" />
-
-            {mission.tasks.map((task, idx) => {
-              const isCurrent = mission.currentStepId === task.id;
-              const isDone = task.status === 'completed';
-              const isReal = isRealTool(task);
-              const isAi = isAiSynthesis(task);
-              return (
-                <div
-                  key={task.id}
-                  className="relative z-10 flex flex-col items-center group max-w-[140px]"
-                >
-                  <div
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center border-2 transition-all cursor-pointer ${
-                      isDone
-                        ? 'bg-emerald-950 border-emerald-500 text-emerald-400 shadow-lg shadow-emerald-500/20'
-                        : task.status === 'failed'
-                        ? 'bg-rose-950 border-rose-500 text-rose-400'
-                        : task.status === 'awaiting_approval'
-                        ? 'bg-amber-950 border-amber-400 text-amber-300 animate-pulse'
-                        : isCurrent
-                        ? 'bg-cyan-950 border-cyan-400 text-cyan-300 shadow-lg shadow-cyan-500/30 ring-4 ring-cyan-500/20 animate-pulse'
-                        : 'bg-slate-900 border-slate-700 text-slate-500 group-hover:border-slate-500'
-                    }`}
-                    onClick={() => {
-                      setViewMode('cards');
-                      setExpandedTaskId(task.id);
-                    }}
-                  >
-                    {isDone ? (
-                      <CheckCircle2 className="w-6 h-6" />
-                    ) : task.requiresApproval ? (
-                      <ShieldAlert className="w-5 h-5" />
-                    ) : (
-                      <span className="font-mono text-xs font-bold">0{idx + 1}</span>
-                    )}
-                  </div>
-
-                  <div className="mt-3 text-center">
-                    <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded border uppercase ${getStageBadgeColor(
-                        task.stage
-                      )}`}
-                    >
-                      {task.stage || task.phase}
-                    </span>
-                    <h5 className="font-sans font-medium text-xs text-slate-200 mt-1 line-clamp-2">
-                      {task.title}
-                    </h5>
-                    <span
-                      className={`text-[10px] font-mono mt-0.5 block ${
-                        isReal
-                          ? 'text-emerald-400 font-bold'
-                          : isAi
-                          ? 'text-purple-300'
-                          : 'text-slate-400'
-                      }`}
-                    >
-                      {isReal ? '[REAL TOOL]' : isAi ? '[AI SYNTHESIS]' : '[SIMULATED]'}
-                    </span>
-                  </div>
+      {/* Header bar with summary, progress bar & view toggle */}
+      {(() => {
+        const totalSteps = mission.tasks.length;
+        const completedSteps = mission.tasks.filter((t) => t.status === 'completed').length;
+        const simulatedStepsCount = mission.tasks.filter((t) => t.status === 'simulated').length;
+        const completionPct = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0;
+        return (
+          <div className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs space-y-3.5">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <GitBranch className="w-4 h-4 text-[#B48418]" />
+                  <h3 className="font-semibold text-base text-neutral-950">
+                    Six-Stage Coordinated Execution Graph
+                  </h3>
+                  <span className="text-xs font-mono text-[#8B6608] px-2 py-0.5 rounded bg-amber-50 border border-[#C89B2B]/35 tabular-nums">
+                    {totalSteps} Steps
+                  </span>
                 </div>
-              );
-            })}
+                <p className="text-xs text-neutral-600 mt-1 font-sans">
+                  Distinguishes genuine backend tools, AI synthesis deliverables, simulated workflows, and human approval gates.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end">
+                <div className="flex items-center p-0.5 rounded-lg bg-neutral-100 border border-neutral-200">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('cards')}
+                    className={`px-3 py-1 rounded text-xs font-mono transition-all cursor-pointer ${
+                      viewMode === 'cards'
+                        ? 'bg-neutral-950 text-white font-semibold'
+                        : 'text-neutral-600 hover:text-neutral-950'
+                    }`}
+                  >
+                    Step Cards
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('dag')}
+                    className={`px-3 py-1 rounded text-xs font-mono transition-all cursor-pointer ${
+                      viewMode === 'dag'
+                        ? 'bg-neutral-950 text-white font-semibold'
+                        : 'text-neutral-600 hover:text-neutral-950'
+                    }`}
+                  >
+                    Interactive Flow
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Visual Task Completion Progress Bar */}
+            <div className="pt-3 border-t border-neutral-100 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-neutral-700">
+                  Mission Step Progress
+                </span>
+                <span className="font-mono text-neutral-800 tabular-nums">
+                  {completedSteps}/{totalSteps} tasks completed
+                  {simulatedStepsCount > 0 ? ` · ${simulatedStepsCount} simulated only` : ''} ·{' '}
+                  <strong className={completionPct === 100 && totalSteps > 0 ? 'text-emerald-700' : 'text-[#8B6608]'}>
+                    {completionPct}%
+                  </strong>
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Completed tasks progress"
+                aria-valuenow={completionPct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="w-full h-2.5 rounded-full bg-neutral-100 border border-neutral-200 overflow-hidden"
+              >
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ease-out ${
+                    completionPct === 100 && totalSteps > 0
+                      ? 'bg-emerald-600'
+                      : 'bg-[#C89B2B]'
+                  }`}
+                  style={{ width: `${completionPct}%` }}
+                />
+              </div>
+            </div>
           </div>
-        </div>
+        );
+      })()}
+
+      {/* Sub-Agent DAG Reasoning Graph View */}
+      {viewMode === 'dag' && (
+        <SubAgentReasoningGraph
+          mission={mission}
+          onSelectArtifact={onSelectArtifact}
+          defaultOpen
+        />
       )}
 
       {/* Step Cards List View */}
@@ -470,16 +458,14 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
           return (
             <div
               key={task.id}
-              className={`glass-panel rounded-xl border transition-all overflow-hidden ${
+              className={`bg-white rounded-xl border transition-all overflow-hidden shadow-2xs ${
                 task.status === 'awaiting_approval'
-                  ? 'border-amber-400/80 bg-amber-950/20 ring-1 ring-amber-500/30'
+                  ? 'border-[#C89B2B] bg-amber-50/30'
                   : isCurrent
-                  ? 'border-cyan-400/80 bg-slate-900/90 shadow-xl shadow-cyan-500/10 ring-1 ring-cyan-500/30'
-                  : task.status === 'completed'
-                  ? 'border-purple-900/40 bg-slate-950/60'
+                  ? 'border-[#C89B2B] ring-1 ring-[#C89B2B]/25'
                   : task.status === 'failed'
-                  ? 'border-rose-500/50 bg-rose-950/20'
-                  : 'border-slate-800/80 bg-slate-950/40 hover:border-slate-700'
+                  ? 'border-rose-300 bg-rose-50/30'
+                  : 'border-neutral-200 hover:border-neutral-300'
               }`}
             >
               <div
@@ -490,7 +476,7 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                   <div className="pt-0.5">{getStatusIcon(task.status)}</div>
                   <div className="space-y-1 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-mono text-slate-400">
+                      <span className="text-[11px] font-mono text-neutral-500">
                         STEP #{idx + 1}
                       </span>
                       <span
@@ -501,41 +487,41 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                         {task.stage || task.phase}
                       </span>
                       {isReal ? (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950/90 text-emerald-300 border border-emerald-500/60 font-bold flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
                           REAL BACKEND TOOL
                         </span>
                       ) : isAi ? (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-950/90 text-purple-300 border border-purple-700/60">
-                          AI SYNTHESIS (GEMINI)
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-50 text-[#8B6608] border border-[#C89B2B]/35 font-semibold">
+                          AI SYNTHESIS
                         </span>
                       ) : (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-cyan-300 border border-slate-700">
-                          SIMULATED WORKFLOW
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
+                          {task.status === 'simulated' ? 'SIMULATED ONLY · NOT EXECUTED' : 'SIMULATED WORKFLOW'}
                         </span>
                       )}
 
                       {typeof task.waveIndex === 'number' && (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-cyan-300 border border-cyan-800/50 flex items-center gap-1">
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-neutral-100 text-neutral-700 border border-neutral-200 flex items-center gap-1">
                           <Layers className="w-3 h-3" />
                           WAVE #{task.waveIndex + 1}
                         </span>
                       )}
 
                       {task.isCriticalPath && (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-950/90 text-purple-200 border border-purple-500/60 font-bold">
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-neutral-950 text-white font-semibold">
                           CRITICAL PATH
                         </span>
                       )}
 
                       {task.canRunInParallel && (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-600/50">
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-neutral-100 text-neutral-700 border border-neutral-200">
                           PARALLEL READY
                         </span>
                       )}
 
                       {task.reusedCachedResult && (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/60">
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
                           CACHED REUSE
                         </span>
                       )}
@@ -544,10 +530,10 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                         <span
                           className={`text-[10px] font-mono px-2 py-0.5 rounded border flex items-center gap-1 ${
                             task.approvalStatus === 'approved'
-                              ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                               : task.approvalStatus === 'rejected'
-                              ? 'bg-slate-900 text-slate-400 border-slate-700'
-                              : 'bg-amber-950 text-amber-300 border-amber-500/60 font-bold'
+                              ? 'bg-neutral-100 text-neutral-600 border-neutral-200'
+                              : 'bg-amber-50 text-[#8B6608] border-[#C89B2B]/50 font-semibold'
                           }`}
                         >
                           <ShieldAlert className="w-3 h-3" />
@@ -559,10 +545,10 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <h4 className="font-display font-bold text-sm sm:text-base text-slate-100 truncate">
+                    <h4 className="font-semibold text-sm sm:text-base text-neutral-950 truncate">
                       {task.title}
                     </h4>
-                    <p className="text-xs text-slate-400 font-sans line-clamp-1">
+                    <p className="text-xs text-neutral-600 font-sans line-clamp-1">
                       {task.description}
                     </p>
                   </div>
@@ -570,17 +556,17 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
 
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="text-right hidden sm:block">
-                    <div className="text-[11px] font-mono text-slate-400 flex items-center justify-end gap-1 tabular-nums">
-                      <Clock className="w-3 h-3 text-slate-500" />
+                    <div className="text-[11px] font-mono text-neutral-500 flex items-center justify-end gap-1 tabular-nums">
+                      <Clock className="w-3 h-3 text-neutral-400" />
                       {typeof task.executionTimeMs === 'number'
                         ? `${Math.round(task.executionTimeMs)}ms actual`
                         : `${task.estimatedDurationSec}s est`}
                     </div>
-                    <span className="text-[10px] font-mono text-cyan-400 uppercase font-semibold">
+                    <span className="text-[10px] font-mono text-[#8B6608] uppercase font-semibold">
                       {task.tool}
                     </span>
                   </div>
-                  <span className="text-slate-500 text-xs font-mono ml-1">
+                  <span className="text-neutral-400 text-xs font-mono ml-1">
                     {isExpanded ? '▲' : '▼'}
                   </span>
                 </div>
@@ -588,23 +574,23 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
 
               {/* Expanded Details Pane */}
               {isExpanded && (
-                <div className="px-5 pb-5 pt-2 border-t border-slate-800/80 bg-black/30 space-y-4">
+                <div className="px-5 pb-5 pt-3 border-t border-neutral-200 bg-neutral-50/70 space-y-4">
                   <div className="space-y-1">
-                    <div className="text-[11px] font-mono text-slate-400 uppercase">
+                    <div className="text-[11px] font-mono text-neutral-500 uppercase">
                       Operational Specification:
                     </div>
-                    <p className="text-xs text-slate-300 leading-relaxed font-sans bg-slate-900/50 p-3 rounded-lg border border-slate-800">
+                    <p className="text-xs text-neutral-800 leading-relaxed font-sans bg-white p-3 rounded-lg border border-neutral-200">
                       {task.description}
                     </p>
                   </div>
 
                   {task.dependencies && task.dependencies.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                      <span className="text-slate-500 uppercase">Coordinated Upstream Inputs:</span>
+                      <span className="text-neutral-500 uppercase">Coordinated Upstream Inputs:</span>
                       {task.dependencies.map((dep) => (
                         <span
                           key={dep}
-                          className="px-2 py-0.5 rounded bg-sky-950/60 border border-sky-800/50 text-sky-300"
+                          className="px-2 py-0.5 rounded bg-white border border-neutral-200 text-neutral-800"
                         >
                           {dep}
                         </span>
@@ -613,8 +599,8 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                   )}
 
                   {task.requiresApproval && (
-                    <div className="p-3 rounded-xl bg-amber-950/25 border border-amber-700/40 text-xs font-sans text-amber-200 space-y-1">
-                      <div className="font-mono text-[11px] font-bold text-amber-300 uppercase flex items-center gap-1.5">
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-sans text-amber-950 space-y-1">
+                      <div className="font-mono text-[11px] font-bold text-[#8B6608] uppercase flex items-center gap-1.5">
                         <ShieldAlert className="w-3.5 h-3.5" />
                         Human Approval Policy ({task.approvalActionType || 'Sensitive Action'})
                       </div>
@@ -622,26 +608,25 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                     </div>
                   )}
 
-                  {/* Genuine Tool Execution Card */}
                   {isReal && task.toolOutput && (
-                    <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-500/40 space-y-2 font-mono text-xs">
+                    <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2 font-mono text-xs">
                       <div className="flex items-center justify-between">
-                        <span className="text-emerald-400 font-bold flex items-center gap-1.5 uppercase text-[11px]">
+                        <span className="text-emerald-800 font-bold flex items-center gap-1.5 uppercase text-[11px]">
                           <Calculator className="w-3.5 h-3.5" />
                           Genuine Tool Execution Evidence
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-emerald-900/80 text-emerald-200 text-[10px] border border-emerald-700">
+                        <span className="px-2 py-0.5 rounded bg-white text-emerald-800 text-[10px] border border-emerald-200">
                           {task.verificationPassed ? 'VERIFIED PASS' : 'VERIFICATION FAILED'}
                         </span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
-                        <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
-                          <span className="text-slate-500 text-[10px] block">Tool Name</span>
-                          <span className="text-white font-bold">{task.tool}</span>
+                        <div className="bg-white p-2 rounded border border-emerald-200/70">
+                          <span className="text-neutral-500 text-[10px] block">Tool Name</span>
+                          <span className="text-neutral-950 font-bold">{task.tool}</span>
                         </div>
-                        <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
-                          <span className="text-slate-500 text-[10px] block">Input</span>
-                          <span className="text-cyan-300 font-bold break-all">
+                        <div className="bg-white p-2 rounded border border-emerald-200/70">
+                          <span className="text-neutral-500 text-[10px] block">Input</span>
+                          <span className="text-neutral-800 font-semibold break-all">
                             {task.toolInput?.expression ||
                               task.toolOutput.inputExpression ||
                               task.toolInput?.fileName ||
@@ -650,9 +635,9 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                                 : JSON.stringify(task.toolInput || {}))}
                           </span>
                         </div>
-                        <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
-                          <span className="text-slate-500 text-[10px] block">Actual Output</span>
-                          <span className="text-emerald-300 font-bold text-xs break-all">
+                        <div className="bg-white p-2 rounded border border-emerald-200/70">
+                          <span className="text-neutral-500 text-[10px] block">Actual Output</span>
+                          <span className="text-emerald-800 font-bold text-xs break-all">
                             {task.toolOutput.result !== undefined
                               ? String(task.toolOutput.result)
                               : task.toolOutput.passedArtifacts !== undefined
@@ -664,24 +649,23 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                         </div>
                       </div>
                       {task.verificationEvidence && (
-                        <div className="text-[10px] text-slate-300">
-                          Verification: <span className="text-emerald-300">{task.verificationEvidence}</span>
+                        <div className="text-[11px] text-emerald-900">
+                          Verification: <span className="font-semibold">{task.verificationEvidence}</span>
                         </div>
                       )}
                     </div>
                   )}
 
-                  {/* Error & Recovery Pane */}
                   {task.error && (
-                    <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-800/60 font-mono text-xs text-rose-300 space-y-1.5">
+                    <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 font-mono text-xs text-rose-800 space-y-1.5">
                       <div className="font-bold flex items-center gap-1.5 uppercase text-[11px]">
-                        <AlertCircle className="w-3.5 h-3.5 text-rose-400" />
+                        <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
                         Recorded Execution Error {(task.retryCount || 0) > 0 ? `(Retries: ${task.retryCount})` : ''}
                       </div>
-                      <p className="font-sans text-rose-200">{task.error}</p>
+                      <p className="font-sans text-rose-900">{task.error}</p>
                       {task.recoveryStrategy && (
-                        <div className="pt-1 border-t border-rose-800/40 text-amber-200 font-sans flex items-start gap-1.5">
-                          <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                        <div className="pt-1 border-t border-rose-200 text-amber-900 font-sans flex items-start gap-1.5">
+                          <RefreshCw className="w-3.5 h-3.5 text-[#B48418] shrink-0 mt-0.5" />
                           <span>{task.recoveryStrategy}</span>
                         </div>
                       )}
@@ -689,38 +673,37 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
-                    <div className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800">
-                      <span className="text-slate-500 text-[10px] uppercase block">Assigned Tool</span>
-                      <span className="text-cyan-300 font-semibold">{task.tool}</span>
-                      <span className="text-slate-400 text-[10px] block mt-0.5">
+                    <div className="p-2.5 rounded-lg bg-white border border-neutral-200">
+                      <span className="text-neutral-500 text-[10px] uppercase block">Assigned Tool</span>
+                      <span className="text-[#8B6608] font-semibold">{task.tool}</span>
+                      <span className="text-neutral-500 text-[10px] block mt-0.5">
                         {isReal
                           ? 'Real deterministic engine (backend evaluated)'
                           : isAi
-                          ? 'Live Gemini 4 Flash deliverable synthesis'
+                          ? 'AI deliverable synthesis'
                           : 'Safe demo simulation container'}
                       </span>
                     </div>
 
-                    <div className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800">
-                      <span className="text-slate-500 text-[10px] uppercase block">Expected Deliverable</span>
-                      <span className="text-purple-300 font-semibold">{task.expectedArtifact}</span>
+                    <div className="p-2.5 rounded-lg bg-white border border-neutral-200">
+                      <span className="text-neutral-500 text-[10px] uppercase block">Expected Deliverable</span>
+                      <span className="text-neutral-900 font-semibold">{task.expectedArtifact}</span>
                     </div>
                   </div>
 
-                  {/* Real-time reasoning trace with Conversational Controls */}
                   {task.reasoning && (
                     <div
-                      className={`p-3 rounded-xl border transition-all space-y-1 ${
+                      className={`p-3.5 rounded-xl border transition-all space-y-1 bg-white ${
                         safeSpeechState.activeId === `resp-task-${task.id}`
-                          ? 'bg-cyan-950/35 border-cyan-400/70 ring-1 ring-cyan-400/40'
-                          : 'bg-cyan-950/20 border-cyan-800/30'
+                          ? 'border-[#C89B2B] ring-1 ring-[#C89B2B]/30'
+                          : 'border-neutral-200'
                       }`}
                     >
-                      <span className="text-[11px] font-mono text-cyan-400 uppercase flex items-center gap-1.5 font-semibold">
+                      <span className="text-[11px] font-mono text-[#8B6608] uppercase flex items-center gap-1.5 font-semibold">
                         <Terminal className="w-3.5 h-3.5" />
                         Agent Cognitive Reasoning &amp; Execution Trace
                       </span>
-                      <p className="text-xs text-slate-200 leading-relaxed font-sans">
+                      <p className="text-xs text-neutral-800 leading-relaxed font-sans">
                         {task.reasoning}
                       </p>
                       <ResponseActionBar
@@ -736,20 +719,20 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                         onPauseSpeech={onPauseSpeech}
                         onResumeSpeech={onResumeSpeech}
                         onStopSpeech={onStopSpeech}
+                        onReplaySpeech={onReplaySpeech}
                       />
                     </div>
                   )}
 
-                  {/* Output Artifact link */}
                   {task.outputArtifact && onSelectArtifact && (
-                    <div className="flex items-center justify-between p-3 rounded-lg bg-purple-950/30 border border-purple-800/40">
-                      <div className="flex items-center gap-2">
-                        <FileCode className="w-4 h-4 text-purple-400" />
-                        <div>
-                          <div className="text-xs font-mono text-purple-200 font-semibold">
+                    <div className="flex items-center justify-between p-3 rounded-lg bg-white border border-neutral-200">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileCode className="w-4 h-4 text-[#B48418] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-mono text-neutral-950 font-semibold truncate">
                             {task.outputArtifact.name}
                           </div>
-                          <div className="text-[10px] font-mono text-slate-400">
+                          <div className="text-[10px] font-mono text-neutral-500">
                             Format: {task.outputArtifact.format.toUpperCase()} •{' '}
                             {task.outputArtifact.isRealExecution
                               ? 'REAL VERIFIED'
@@ -761,10 +744,11 @@ export const TaskPlannerView: React.FC<TaskPlannerViewProps> = ({
                         </div>
                       </div>
                       <button
+                        type="button"
                         onClick={() => onSelectArtifact(task.outputArtifact!)}
-                        className="px-3 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white text-xs font-mono flex items-center gap-1 shadow-md transition-colors cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                       >
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye className="w-3.5 h-3.5 text-[#D4AF37]" />
                         <span>Inspect Deliverable</span>
                       </button>
                     </div>

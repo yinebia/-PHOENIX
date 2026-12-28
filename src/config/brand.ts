@@ -40,48 +40,42 @@ export interface FriendlySuggestion {
   goal: string;
   persona: string;
   depth: string;
+  promptsAttachment?: boolean;
 }
 
 export const FRIENDLY_SUGGESTIONS: FriendlySuggestion[] = [
   {
-    id: 'start-business',
-    title: 'Start a business',
-    subtitle: 'Shape your idea, budget, and launch plan',
-    goal: 'Help me plan and launch a small local or online business step by step, including pricing calculations and a clean starter website.',
+    id: 'launch-business',
+    title: 'Start a small local business',
+    subtitle: 'Plan your offer, pricing, and starter website step by step',
+    goal: 'Help me plan and launch a small local business step by step, including sensible startup budget estimates and a clean starter website.',
     persona: 'Apex Growth',
     depth: 'Standard DAG',
   },
   {
-    id: 'build-website',
-    title: 'Build a website',
-    subtitle: 'Create a clean, mobile-friendly site prototype',
-    goal: 'Build a clean, responsive website prototype for my project or business, keeping clear [PLACEHOLDER] markers for any details I have not provided yet.',
-    persona: 'Vanguard Architect',
-    depth: 'Standard DAG',
-  },
-  {
-    id: 'research-opportunity',
-    title: 'Research an opportunity',
-    subtitle: 'Explore options, live facts, and realistic costs',
-    goal: 'Research a business or career opportunity using verified web sources and summarize real costs, benefits, risks, and practical first steps.',
+    id: 'launch-online-offer',
+    title: 'Launch an online store or service',
+    subtitle: 'Get a 30-day launch plan, pricing tiers, and customer outreach',
+    goal: 'Help me turn my idea for an online store or service into a practical 30-day launch plan with starter pricing and a simple landing page.',
     persona: 'Apex Growth',
     depth: 'Standard DAG',
   },
   {
-    id: 'create-something',
-    title: 'Create something new',
-    subtitle: 'Turn a rough creative idea into real files',
-    goal: 'Help me turn a new idea into a structured plan, clear written materials, and ready-to-use digital deliverables.',
+    id: 'build-shop-website',
+    title: 'Build a website for my idea',
+    subtitle: 'Create a mobile-friendly starter website preview in minutes',
+    goal: 'Build a clean, responsive starter website preview for my business idea with clear service sections, pricing, and an inquiry button.',
     persona: 'Vanguard Architect',
     depth: 'Standard DAG',
   },
   {
-    id: 'automate-task',
-    title: 'Automate a task',
-    subtitle: 'Organize repeatable work and calculations safely',
-    goal: 'Help me calculate numbers accurately and organize a repeatable workflow with clear human approval checkpoints before anything external happens.',
-    persona: 'Chronos Ops',
-    depth: 'Standard DAG',
+    id: 'understand-photo',
+    title: 'Review a photo or document',
+    subtitle: 'Attach an image, menu, or note for clear next steps',
+    goal: 'Help me review this photo or document. Explain what is inside clearly and suggest practical next steps.',
+    persona: 'Vanguard Architect',
+    depth: 'Rapid Sprint',
+    promptsAttachment: true,
   },
 ];
 

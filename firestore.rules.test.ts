@@ -83,7 +83,24 @@ const dirtyDozenChecks = [
     check: () =>
       rules.includes('data.tasks.size() <= 20') &&
       rules.includes('data.logs.size() <= 250') &&
-      rules.includes('data.artifactsSummary.size() <= 30'),
+      rules.includes('data.artifactsSummary.size() <= 30') &&
+      rules.includes('data.messages.size() <= 60'),
+  },
+  {
+    name: '13. ChatMemoryState strictly isolated, bounded, and parent-gated',
+    check: () =>
+      rules.includes('function isValidChatMemoryState(data, userId, chatId)') &&
+      rules.includes("chatId == 'primary'") &&
+      rules.includes('conversationContext.keys().size() <= 25') &&
+      /match \/chat\/\{chatId\}[\s\S]*isVerifiedOwner\(userId\)/.test(rules),
+  },
+  {
+    name: '14. SharedPrototype non-enumerable public-by-ID get with verified-owner writes',
+    check: () =>
+      rules.includes('function isValidSharedPrototype(data, prototypeId)') &&
+      rules.includes('data.html.size() <= 500000') &&
+      /match \/sharedPrototypes\/\{prototypeId\}[\s\S]*allow get: if isValidId\(prototypeId\);[\s\S]*allow list: if false;/.test(rules) &&
+      /match \/sharedPrototypes\/\{prototypeId\}[\s\S]*isVerifiedOwner\(incoming\(\)\.ownerId\)/.test(rules),
   },
 ];
 
@@ -91,4 +108,4 @@ for (const item of dirtyDozenChecks) {
   assert.ok(item.check(), `FAILED: ${item.name}`);
   console.log(`PASS: ${item.name}`);
 }
-console.log('All 12 Dirty Dozen structural assertions passed on firestore.rules.');
+console.log('All Dirty Dozen + ChatMemoryState + SharedPrototype structural assertions passed on firestore.rules.');

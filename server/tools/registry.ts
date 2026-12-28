@@ -6,6 +6,15 @@
 
 import { executeCalculator, CalculatorOutput } from './calculator';
 import { executeArtifactValidator, ValidatorInput, ValidatorOutput } from './validator';
+import {
+  executeExchangeRatesTool,
+  executeCountryDataTool,
+  ExchangeRatesInput,
+  ExchangeRatesResult,
+  CountryDataInput,
+  CountryDataResult,
+} from './realDataTools';
+import { buildTavilySearchLogs, executeTavilySearchTool } from './tavilySearch';
 
 export type ToolCategory = 'REAL' | 'SIMULATED' | 'LLM_REASONING';
 
@@ -13,7 +22,7 @@ export interface ToolExecutionResult {
   tool: string;
   toolType: ToolCategory;
   isRealExecution: boolean;
-  status: 'SUCCESS' | 'FAILED';
+  status: 'SUCCESS' | 'SIMULATED' | 'FAILED';
   input: any;
   output: any;
   executionTimeMs: number;
@@ -227,32 +236,154 @@ class ToolRegistry {
       }
     });
 
-    // 4. Genuine Google Search Grounding Tool (Live Web Research via Gemini 4 + googleSearch)
+    // 4. Genuine Live Web Search Tool (Tavily backend search with daily cap/10s timeout/1 retry, or Gemini Google Search Grounding)
     this.register({
       name: 'web_search',
       category: 'REAL',
-      description: 'Live web intelligence grounded with Google Search (gemini-4-hydrogen + googleSearch tool), returning verifiable source URLs.',
+      description: 'Live web research via Tavily backend API (10s timeout, 1 retry, UTC daily cap) or Google Search Grounding, returning Verified information citations with links and dates.',
       isReal: true,
-      execute: async (input: { query?: string; executorFn?: (q: string) => Promise<any> }) => {
+      execute: async (input: {
+        query?: string;
+        maxResults?: number;
+        searchDepth?: 'basic' | 'advanced';
+        includeAnswer?: boolean;
+        simulateFailure?: 'timeout' | 'error' | 'cap' | 'unconfigured';
+        diagnosticSource?: 'live_search' | 'admin_test';
+        executorFn?: (q: string) => Promise<any>;
+      }) => {
         if (typeof input?.executorFn === 'function') {
           return await input.executorFn(String(input.query || ''));
         }
-        throw new Error('Google Search Grounding runtime handler was not supplied by backend route.');
+        const res = await executeTavilySearchTool(
+          {
+            query: String(input?.query || ''),
+            maxResults: input?.maxResults,
+            searchDepth: input?.searchDepth,
+            includeAnswer: input?.includeAnswer,
+            simulateFailure: input?.simulateFailure,
+          },
+          { diagnosticSource: input?.diagnosticSource }
+        );
+        const retrievedDate = res.retrievedDate;
+        const summary =
+          res.answer ||
+          (res.results.length > 0
+            ? res.results
+                .map((r, i) => `${i + 1}. ${r.title} (${r.date}): ${r.snippet}`)
+                .join('\n')
+            : res.shortNotice || 'Live web search is unavailable right now.');
+        return {
+          query: res.query,
+          provider: 'tavily',
+          ok: res.ok,
+          isFallback: res.isFallback,
+          sourceLabel: res.sourceLabel,
+          answer: res.answer,
+          summary,
+          results: res.results,
+          groundingSources: res.results.map((r) => ({
+            title: r.title,
+            uri: r.url,
+            date: r.date,
+            sourceLabel: 'Verified information' as const,
+          })),
+          retrievedDate,
+          dailyCap: res.dailyCap,
+          monthlyCap: res.monthlyCap,
+          headerDiagnostic: res.headerDiagnostic,
+          attempts: res.attempts,
+          requestSent: res.requestSent,
+          cached: res.cached,
+          deduplicated: res.deduplicated,
+          queuedMs: res.queuedMs,
+          httpStatus: res.httpStatus,
+          executionTimeMs: res.executionTimeMs,
+          shortNotice: res.shortNotice,
+          alternatives: res.alternatives,
+          internalError: res.internalError,
+          errorCategory: res.errorCategory,
+          logs: buildTavilySearchLogs(res),
+          timestamp: new Date().toISOString(),
+        };
       },
       verify: (output: any) => {
         if (!output || !output.summary || String(output.summary).trim().length === 0) {
           return {
             passed: false,
-            evidence: 'Google Search Grounding returned an empty synthesis payload.',
+            evidence: 'Live web search returned an empty synthesis payload.',
           };
         }
         const sourceCount = Array.isArray(output.groundingSources) ? output.groundingSources.length : 0;
+        if (output.isFallback) {
+          return {
+            passed: true,
+            evidence: `Live search unavailable (${output.shortNotice || 'fallback mode'}); returned safe alternatives without inventing sources.`,
+          };
+        }
         return {
           passed: true,
           evidence:
             sourceCount > 0
-              ? `Google Search Grounding succeeded in ${output.executionTimeMs}ms with ${sourceCount} verified web source citation(s).`
-              : `Google Search Grounding completed in ${output.executionTimeMs}ms (zero external URLs returned by search index for query).`,
+              ? `Verified information: Live web search succeeded in ${output.executionTimeMs}ms with ${sourceCount} cited source(s) (retrieved ${output.retrievedDate || new Date().toISOString().slice(0, 10)}).`
+              : `Live web search completed in ${output.executionTimeMs}ms (zero external URLs returned for query).`,
+        };
+      },
+    });
+
+    // 5. Genuine Exchange Rates Tool (open.er-api.com with 24h cache & 10s timeout)
+    this.register({
+      name: 'exchange_rates',
+      category: 'REAL',
+      description: 'Fetches daily USD exchange rates from open.er-api.com (24-hour backend cache, 10-second timeout, Estimated projection fallback).',
+      isReal: true,
+      execute: async (input: ExchangeRatesInput = {}) => {
+        return await executeExchangeRatesTool(input);
+      },
+      verify: (output: ExchangeRatesResult) => {
+        if (!output || !output.rates || !Array.isArray(output.conversions)) {
+          return {
+            passed: false,
+            evidence: 'Exchange rate payload was missing rates or conversions.',
+          };
+        }
+        if (output.isFallback) {
+          return {
+            passed: true,
+            evidence: `Estimated projection currency reference prepared (${output.primaryTargetCurrency}) in ${output.executionTimeMs}ms.`,
+          };
+        }
+        return {
+          passed: true,
+          evidence: `Verified information: USD conversion rates retrieved from ${output.source} (Updated: ${output.updateDate}${output.cached ? ', 24h cache' : ''}).`,
+        };
+      },
+    });
+
+    // 6. Genuine World Bank Country Data Tool (api.worldbank.org with 10s timeout)
+    this.register({
+      name: 'country_data',
+      category: 'REAL',
+      description: 'Fetches real country indicators (population, GDP, GDP per capita, inflation) from api.worldbank.org (10-second timeout, Estimated projection fallback).',
+      isReal: true,
+      execute: async (input: CountryDataInput = {}) => {
+        return await executeCountryDataTool(input);
+      },
+      verify: (output: CountryDataResult) => {
+        if (!output || !Array.isArray(output.indicators) || output.indicators.length === 0) {
+          return {
+            passed: false,
+            evidence: 'Country data payload contained no indicators.',
+          };
+        }
+        if (output.isFallback) {
+          return {
+            passed: true,
+            evidence: `Estimated projection country indicators prepared for ${output.countryName} in ${output.executionTimeMs}ms.`,
+          };
+        }
+        return {
+          passed: true,
+          evidence: `Verified information: ${output.indicators.length} World Bank indicator(s) retrieved for ${output.countryName} from ${output.source}.`,
         };
       },
     });
@@ -263,7 +394,7 @@ class ToolRegistry {
     this.register({
       name: 'llm_reasoning',
       category: 'LLM_REASONING',
-      description: 'AI cognitive synthesis, business strategy, copywriting, and structured deliverable generation via Gemini (routes dynamically to gemini-3.1-flash-lite or gemini-4-hydrogen).',
+      description: 'AI cognitive synthesis, business strategy, copywriting, and structured deliverable generation via Gemini (routes dynamically to gemini-3.5-flash-lite or gemini-4-hydrogen).',
       isReal: false, // Classified strictly as LLM_REASONING, not an external tool action
       execute: (input: any) => input,
       verify: (output: any) => ({
@@ -318,6 +449,7 @@ class ToolRegistry {
         execute: (input: any) => {
           return {
             simulated: true,
+            externalExecuted: false,
             notice: `SIMULATED EXECUTION: ${spec.name} operated in safe demo mode. No external system mutations occurred.`,
             inputReceived: input,
             timestamp: new Date().toISOString()
@@ -325,8 +457,8 @@ class ToolRegistry {
         },
         verify: () => {
           return {
-            passed: true,
-            evidence: `Simulated routine (${spec.name}) completed inside safe demo boundary.`
+            passed: false,
+            evidence: `Simulated routine (${spec.name}) ran in safe sandbox only; external action was NOT executed.`
           };
         }
       });
@@ -394,6 +526,27 @@ class ToolRegistry {
         lastOutput = rawOutput;
         const verification = tool.verify(rawOutput, input);
         const elapsed = parseFloat((performance.now() - startTime).toFixed(3));
+
+        if (tool.category === 'SIMULATED') {
+          executionLogs.push(
+            `[SIMULATED_SANDBOX] Safe sandbox draft generated in ${elapsed}ms; external operation NOT executed.`
+          );
+          executionLogs.push(`[VERIFICATION] ${verification.evidence}`);
+          return {
+            tool: tool.name,
+            toolType: 'SIMULATED',
+            isRealExecution: false,
+            status: 'SIMULATED',
+            input,
+            output: rawOutput,
+            executionTimeMs: elapsed,
+            retryCount: attempts,
+            safeToRetry: false,
+            logs: executionLogs,
+            verificationPassed: false,
+            verificationEvidence: verification.evidence,
+          };
+        }
 
         if (!verification.passed) {
           lastError = new Error(`Verification failed: ${verification.evidence}`);

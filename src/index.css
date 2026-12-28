@@ -9,8 +9,8 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #08090E;
-    color: #F1F5F9;
+    background-color: #FFFFFF;
+    color: #0A0A0A;
   }
 
   h1, h2, h3, .font-display {
@@ -18,64 +18,69 @@
     letter-spacing: 0.03em;
   }
 
+  .font-editorial {
+    font-family: var(--font-sans);
+    letter-spacing: -0.02em;
+  }
+
   code, pre, .font-mono {
     font-family: var(--font-mono);
   }
 }
 
-/* Custom cyber scrollbar */
+/* Scrollbar styling */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #090A10;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #25283B;
+  background: rgba(148, 163, 184, 0.45);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #7C3AED;
+  background: #B45309;
 }
 
-/* Futuristic background grid & glow helpers */
+/* Subtle architectural grid & restrained metallic-gold helpers */
 .cyber-grid {
   background-size: 32px 32px;
   background-image: 
-    linear-gradient(to right, rgba(147, 51, 234, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(6, 182, 212, 0.05) 1px, transparent 1px);
+    linear-gradient(to right, rgba(10, 10, 10, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(10, 10, 10, 0.03) 1px, transparent 1px);
 }
 
 .glow-purple {
-  box-shadow: 0 0 25px -4px rgba(168, 85, 247, 0.35);
+  box-shadow: 0 1px 3px rgba(10, 10, 10, 0.06);
 }
 
 .glow-cyan {
-  box-shadow: 0 0 25px -4px rgba(6, 182, 212, 0.35);
+  box-shadow: 0 1px 3px rgba(10, 10, 10, 0.06);
 }
 
 .glow-neon {
-  box-shadow: 0 0 35px -6px rgba(147, 51, 234, 0.4), 0 0 20px -4px rgba(6, 182, 212, 0.3);
+  box-shadow: 0 2px 10px -2px rgba(200, 155, 43, 0.18), 0 1px 3px rgba(10, 10, 10, 0.05);
 }
 
 .glass-panel {
-  background: rgba(13, 15, 26, 0.85);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(139, 92, 246, 0.18);
+  background: #ffffff;
+  border: 1px solid #e5e5e5;
+  box-shadow: 0 1px 3px rgba(10, 10, 10, 0.04);
 }
 
 .glass-panel-interactive {
-  background: rgba(15, 18, 32, 0.75);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(139, 92, 246, 0.15);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  background: #ffffff;
+  border: 1px solid #e5e5e5;
+  box-shadow: 0 1px 2px rgba(10, 10, 10, 0.03);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
 .glass-panel-interactive:hover {
-  border-color: rgba(56, 189, 248, 0.35);
-  background: rgba(21, 25, 45, 0.85);
+  border-color: rgba(200, 155, 43, 0.55);
+  background: #fafafa;
+  box-shadow: 0 4px 12px -4px rgba(10, 10, 10, 0.08);
 }
 
 @keyframes scanline {
@@ -84,7 +89,80 @@
 }
 
 .glow-gold {
-  box-shadow: 0 0 28px -6px rgba(245, 158, 11, 0.45);
+  box-shadow: 0 4px 18px -6px rgba(200, 155, 43, 0.28);
+}
+
+/* Tactile 3D Pearl/Silver & Metallic Gold Pills */
+.tactile-pill-silver {
+  background: linear-gradient(180deg, #ffffff 0%, #ededed 54%, #d6d6d6 100%);
+  border: 1px solid #c2c2c2;
+  color: #111111;
+  box-shadow:
+    0 6px 14px -2px rgba(15, 23, 42, 0.22),
+    0 2px 4px rgba(15, 23, 42, 0.14),
+    inset 0 2px 2px rgba(255, 255, 255, 0.95),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.12);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease, filter 140ms ease;
+}
+
+.tactile-pill-silver:hover:not(:disabled) {
+  filter: brightness(1.02);
+  box-shadow:
+    0 8px 18px -3px rgba(15, 23, 42, 0.24),
+    0 3px 6px rgba(15, 23, 42, 0.16),
+    inset 0 2px 2px rgba(255, 255, 255, 1),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.12);
+}
+
+.tactile-pill-silver:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.20),
+    inset 0 2px 4px rgba(0, 0, 0, 0.14);
+}
+
+.tactile-pill-silver-active {
+  background: linear-gradient(180deg, #fffdf4 0%, #f6e7b8 55%, #e2c572 100%);
+  border: 1px solid #b48418;
+  color: #111111;
+  box-shadow:
+    0 6px 14px -2px rgba(180, 132, 24, 0.28),
+    0 2px 4px rgba(15, 23, 42, 0.14),
+    inset 0 2px 2px rgba(255, 252, 235, 0.95),
+    inset 0 -3px 5px rgba(140, 96, 8, 0.18);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease;
+}
+
+.tactile-pill-silver-active:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.tactile-pill-gold {
+  background: linear-gradient(180deg, #f3d776 0%, #dcaf39 52%, #b08214 100%);
+  border: 1px solid #966b0c;
+  color: #0a0a0a;
+  box-shadow:
+    0 6px 14px -2px rgba(120, 82, 8, 0.32),
+    0 2px 4px rgba(15, 23, 42, 0.18),
+    inset 0 2px 2px rgba(255, 250, 212, 0.88),
+    inset 0 -3px 5px rgba(112, 74, 4, 0.28);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease, filter 140ms ease;
+}
+
+.tactile-pill-gold:hover:not(:disabled) {
+  filter: brightness(1.03);
+  box-shadow:
+    0 8px 18px -2px rgba(120, 82, 8, 0.36),
+    0 3px 6px rgba(15, 23, 42, 0.2),
+    inset 0 2px 2px rgba(255, 252, 224, 0.92),
+    inset 0 -3px 5px rgba(112, 74, 4, 0.28);
+}
+
+.tactile-pill-gold:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 2px 6px rgba(120, 82, 8, 0.28),
+    inset 0 2px 4px rgba(112, 74, 4, 0.32);
 }
 
 .animate-scanline {
@@ -118,4 +196,5 @@
     transition-duration: 0.01ms !important;
   }
 }
+
 

@@ -1,4 +1,5 @@
 import { Mission, Task, VerificationReport } from '../types/agent';
+import { hasValidWebsitePrototype, missionExpectsWebsite } from './missionStatus';
 
 export const CELEBRATION_HEADLINES = [
   'Amazing! Your project is ready!',
@@ -27,12 +28,27 @@ export interface CelebrationDecision {
   message: string;
 }
 
+export function isResolvedSitePublisherTask(task: Task): boolean {
+  if (!task || task.tool !== 'site_publisher') return false;
+  if (task.status === 'skipped') return true;
+  return (
+    task.status === 'completed' &&
+    Boolean(
+      task.draftPreviewFinalized ||
+        task.toolOutput?.localPreviewFinalized ||
+        task.approvalStatus === 'approved'
+    )
+  );
+}
+
 /**
- * Level 1 check: Only show a small gold check highlight when a step actually completed
- * without simulation and passed verification.
+ * Level 1 check: Show a verified check highlight when a step completed cleanly
+ * without unapproved simulation (including Step 8 local draft preview resolution).
  */
 export function shouldCelebrateStep(task: Task): boolean {
-  if (!task || task.status !== 'completed') return false;
+  if (!task) return false;
+  if (isResolvedSitePublisherTask(task)) return true;
+  if (task.status !== 'completed') return false;
   if (task.verificationPassed === false) return false;
   if (task.toolType === 'SIMULATED' || task.simulated) return false;
   return true;
@@ -41,8 +57,9 @@ export function shouldCelebrateStep(task: Task): boolean {
 /**
  * Deterministic, strictly truthful celebration evaluator.
  * - NEVER celebrates failed missions/steps.
- * - NEVER celebrates simulated-only sandbox actions as completed real outcomes.
- * - NEVER gives full Level 3 milestone celebration for partial or skipped/unapproved runs.
+ * - NEVER marks a business mission "Verified & Ready" or "Ready" when its HTML website prototype is missing.
+ * - NEVER celebrates unapproved simulated-only sandbox actions as completed real outcomes.
+ * - NEVER gives full Level 3 milestone celebration for partial or unresolved runs.
  */
 export function evaluateMissionCelebration(
   mission: Mission,
@@ -71,7 +88,7 @@ export function evaluateMissionCelebration(
     };
   }
 
-  if (mission.status !== 'completed' && !report) {
+  if (mission.status !== 'completed' && mission.status !== 'awaiting_approval' && !report) {
     return {
       level: 0,
       allowCelebrate: false,
@@ -81,20 +98,46 @@ export function evaluateMissionCelebration(
     };
   }
 
+  const expectsWebsite = missionExpectsWebsite(mission);
+  const websiteReady = hasValidWebsitePrototype(mission.artifacts);
+
+  if (
+    (expectsWebsite && !websiteReady) ||
+    report?.verificationStatus === 'INCOMPLETE_PROTOTYPE'
+  ) {
+    return {
+      level: 0,
+      allowCelebrate: false,
+      kind: 'partial',
+      headline: 'Incomplete — website prototype missing',
+      message:
+        'Your plan and cost estimates are saved below, but the website prototype part is incomplete. Use Try Again in the Website Prototype section.',
+    };
+  }
+
   const failedSteps =
     report?.metrics?.failedSteps ??
     mission.tasks.filter((t) => t.status === 'failed').length;
   const skippedSteps =
     report?.metrics?.skippedSteps ??
-    mission.tasks.filter((t) => t.status === 'skipped' || t.status === 'awaiting_approval').length;
+    mission.tasks.filter(
+      (t) => (t.status === 'skipped' || t.status === 'awaiting_approval') && !isResolvedSitePublisherTask(t)
+    ).length;
   const simulatedToolsRun =
     report?.metrics?.simulatedToolsRun ??
     mission.tasks.filter(
-      (t) => t.status === 'completed' && (t.toolType === 'SIMULATED' || t.simulated)
+      (t) =>
+        !isResolvedSitePublisherTask(t) &&
+        (t.status === 'simulated' || t.status === 'completed') &&
+        (t.toolType === 'SIMULATED' || t.simulated)
     ).length;
   const verifiedSteps =
     report?.metrics?.verifiedSteps ??
-    mission.tasks.filter((t) => t.status === 'completed' && t.verificationPassed !== false).length;
+    mission.tasks.filter(
+      (t) =>
+        isResolvedSitePublisherTask(t) ||
+        (t.status === 'completed' && t.verificationPassed !== false)
+    ).length;
   const realToolsExecuted =
     report?.metrics?.realToolsExecuted ??
     mission.tasks.filter((t) => t.status === 'completed' && t.toolType === 'REAL').length;
@@ -122,10 +165,20 @@ export function evaluateMissionCelebration(
     };
   }
 
+  if (mission.status === 'awaiting_approval' || overallStatus === 'awaiting approval') {
+    return {
+      level: 0,
+      allowCelebrate: false,
+      kind: 'partial',
+      headline: 'Deliverables built — publishing awaits your approval',
+      message:
+        'Review your blueprint, cost tables, and unpublished website prototype below. Nothing is published unless you approve.',
+    };
+  }
+
   if (
     skippedSteps > 0 ||
     overallStatus === 'partially completed' ||
-    overallStatus === 'awaiting approval' ||
     verificationStatus === 'CONDITIONALLY_VERIFIED'
   ) {
     return {

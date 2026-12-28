@@ -7,6 +7,7 @@ export type EmblemMood = 'idle' | 'active' | 'celebrating' | 'partial' | 'error'
 interface PhoenixEmblemProps {
   size?: EmblemSize;
   mood?: EmblemMood;
+  surface?: 'dark' | 'light';
   animationsEnabled?: boolean;
   className?: string;
 }
@@ -21,13 +22,20 @@ const SIZE_CLASSES: Record<EmblemSize, string> = {
 export const PhoenixEmblem: React.FC<PhoenixEmblemProps> = ({
   size = 'md',
   mood = 'idle',
+  surface = 'dark',
   animationsEnabled = true,
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
   const ringClass =
-    mood === 'celebrating'
+    surface === 'light'
+      ? mood === 'celebrating'
+        ? 'border-[#C89B2B]/70 shadow-[0_6px_22px_-8px_rgba(180,132,24,0.35)]'
+        : mood === 'error'
+        ? 'border-rose-400/70 shadow-sm'
+        : 'border-[#C89B2B]/35 shadow-[0_6px_20px_-10px_rgba(15,23,42,0.18)]'
+      : mood === 'celebrating'
       ? 'border-amber-300/80 shadow-[0_0_28px_-4px_rgba(251,191,36,0.55)]'
       : mood === 'active'
       ? 'border-amber-400/60 shadow-[0_0_22px_-4px_rgba(245,158,11,0.4)]'
@@ -37,9 +45,11 @@ export const PhoenixEmblem: React.FC<PhoenixEmblemProps> = ({
       ? 'border-rose-500/50 shadow-[0_0_16px_-6px_rgba(244,63,94,0.35)]'
       : 'border-amber-400/40 shadow-[0_0_18px_-6px_rgba(245,158,11,0.3)]';
 
+  const bgSurface = surface === 'light' ? 'bg-[#FDFBF6]' : 'bg-[#08090E]';
+
   return (
     <div
-      className={`relative shrink-0 overflow-hidden bg-[#08090E] border ${ringClass} ${SIZE_CLASSES[size]} ${
+      className={`relative shrink-0 overflow-hidden ${bgSurface} border ${ringClass} ${SIZE_CLASSES[size]} ${
         mood === 'celebrating' && animationsEnabled ? 'phoenix-emblem-illuminate' : ''
       } ${className}`}
     >
@@ -61,7 +71,7 @@ export const PhoenixEmblem: React.FC<PhoenixEmblemProps> = ({
           <defs>
             <linearGradient id="phoenixGoldFallback" x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#FDE68A" />
-              <stop offset="50%" stopColor="#F59E0B" />
+              <stop offset="50%" stopColor="#D4AF37" />
               <stop offset="100%" stopColor="#B45309" />
             </linearGradient>
           </defs>

@@ -18,15 +18,26 @@ import type {
   UserPreferences,
 } from '../types/agent';
 import {
+  clearLocalChatState,
+  getActorStorageKey,
+  loadLocalChatState,
+  mergeChatMemoryStates,
+  saveLocalChatState,
+} from '../services/localPersistence';
+import {
   discardGuestBackend,
   ensureUserProfile,
+  fetchBackendChatState,
   fetchSessionState,
   finalizeGuestMigrationBackend,
+  loadChatStateFromFirestore,
   migrateGuestBackend,
   resetGuestSession,
   rollbackGuestMigrationBackend,
   saveBackendPreferences,
+  saveChatStateToFirestore,
   saveMissionToFirestore,
+  setStoredGuestToken,
   updateUserPreferences,
 } from '../services/workspaceService';
 
@@ -269,15 +280,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = useCallback(async () => {
     setAuthError(null);
+    // Clear only ephemeral guest state and rotate to a fresh empty guest session before signing out
+    clearLocalChatState('guest');
+    setStoredGuestToken(null);
+    const rotated = await resetGuestSession().catch(() => null);
     await signOut(auth);
-    // Rotate into a clean, empty isolated guest session so signed-out user data is never visible
-    const rotated = await resetGuestSession();
     setIdToken(null);
     setIsAdmin(false);
     setUserPreferences(null);
     setPendingGuestMissions([]);
     setPendingGuestChatCount(0);
-    setGuestTrial(rotated.guestTrial);
+    if (rotated?.guestTrial) {
+      setGuestTrial(rotated.guestTrial);
+    }
   }, []);
 
   const confirmGuestMigration = useCallback(
@@ -300,11 +315,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           for (const m of migratedMissions) {
             await saveMissionToFirestore(currentUser, m);
           }
+          if (includeChat) {
+            const [backendChat, firestoreChat] = await Promise.all([
+              fetchBackendChatState(token).catch(() => ({ messages: [] })),
+              loadChatStateFromFirestore(currentUser.uid).catch(() => null),
+            ]);
+            const localGuestChat = loadLocalChatState('guest');
+            const mergedChat = mergeChatMemoryStates(
+              firestoreChat || { messages: [] },
+              mergeChatMemoryStates(backendChat, localGuestChat)
+            );
+            if (mergedChat.messages.length > 0 || mergedChat.conversationContext) {
+              await saveChatStateToFirestore(currentUser, mergedChat);
+              saveLocalChatState(getActorStorageKey(currentUser.uid), mergedChat);
+            }
+          }
           await finalizeGuestMigrationBackend(
             token,
             migratedMissions.map((m) => m.id),
             includeChat
           );
+          if (includeChat) {
+            clearLocalChatState('guest');
+          }
         } catch (fsErr: any) {
           // Roll back backend user bucket copy so guest session remains 100% preserved on failure
           await rollbackGuestMigrationBackend(
