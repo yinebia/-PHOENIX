@@ -288,6 +288,24 @@ export function parseBoundedIntEnv(
   return fallback;
 }
 
+export function getEffectiveTavilyConfig(): {
+  dailyCap: number;
+  monthlyCap: number;
+  cacheTtlMs: number;
+  maxConcurrency: number;
+  maxQueueSize: number;
+  queueWaitMs: number;
+} {
+  return {
+    dailyCap: getEffectiveDailyCap(),
+    monthlyCap: getEffectiveMonthlyCap(),
+    cacheTtlMs: getEffectiveCacheTtlMs(),
+    maxConcurrency: getEffectiveMaxConcurrency(),
+    maxQueueSize: getEffectiveMaxQueueSize(),
+    queueWaitMs: getEffectiveQueueWaitMs(),
+  };
+}
+
 function getEffectiveDailyCap(): number {
   return parseBoundedIntEnv('TAVILY_DAILY_CAP', DEFAULT_TAVILY_DAILY_CAP, 1, 100_000);
 }

@@ -7043,6 +7043,7 @@ async function handleChatRequest(
 
     // Run real backend Tavily web search first when live search is wanted
     let tavilyResult: TavilySearchResult | null = null;
+    let tavilyUnexpectedError: string | null = null;
     if (wantsSearch) {
       const tavilySimFailure: 'timeout' | 'error' | 'cap' | 'unconfigured' | undefined =
         simulatedFailureMode === 'tavily_timeout'
@@ -7061,16 +7062,38 @@ async function handleChatRequest(
           : signals.resolvedMessage || rawUserMsg
       ).slice(0, 320);
 
-      const tavilyExec = await toolRegistry.execute(
-        'web_search',
-        {
-          query: tavilyQuery,
-          maxResults: 5,
-          simulateFailure: tavilySimFailure,
-        },
-        0
-      );
-      tavilyResult = (tavilyExec?.output || null) as TavilySearchResult | null;
+      try {
+        const tavilyExec = await toolRegistry.execute(
+          'web_search',
+          {
+            query: tavilyQuery,
+            maxResults: 5,
+            simulateFailure: tavilySimFailure,
+          },
+          0
+        );
+        tavilyResult = (tavilyExec?.output || null) as TavilySearchResult | null;
+      } catch (searchErr: any) {
+        tavilyUnexpectedError = redactSecretLikeTokens(
+          searchErr?.message || 'Unexpected web search failure'
+        );
+        logApiError(
+          streamMode ? '/api/chat-stream/tavily' : '/api/chat/tavily',
+          502,
+          'SEARCH_EXCEPTION',
+          tavilyUnexpectedError
+        );
+        recordFallbackEvent({
+          operation: '/api/chat/tavily',
+          tool: 'web_search',
+          reason: tavilyUnexpectedError,
+          category: 'SEARCH_EXCEPTION',
+          fallbackUsed: !isModelInCooldown('gemini-4-hydrogen')
+            ? 'GoogleSearchGrounding'
+            : 'GeminiDirectAnswer',
+        });
+        tavilyResult = null;
+      }
 
       if (tavilyResult && !tavilyResult.ok && tavilyResult.internalError) {
         logApiError(
@@ -7141,6 +7164,7 @@ async function handleChatRequest(
       wantsSearch &&
       (isModelInCooldown('gemini-4-hydrogen') ||
         Boolean(simulatedFailureMode) ||
+        Boolean(tavilyUnexpectedError) ||
         !canCallGemini())
     ) {
       signalGuidanceLines.push(
@@ -7218,9 +7242,10 @@ ${UNTRUSTED_DATA_SECURITY_GUARD}`;
       ],
     };
 
+    const activeAi = getAiClient()!;
     let attemptCount = 0;
     const chatExec = await runGeminiWithResilience({
-      ai,
+      ai: activeAi,
       operation: streamMode ? '/api/chat-stream' : '/api/chat',
       primaryModel: requestedModel,
       fallbackModel,
@@ -7241,11 +7266,16 @@ ${UNTRUSTED_DATA_SECURITY_GUARD}`;
           wantsSearch &&
           activeModel === 'gemini-4-hydrogen' &&
           !simulatedFailureMode;
+        const offlineSearchRetryNote =
+          wantsSearch && !tavilyGrounded && !enableGoogleSearchForAttempt
+            ? `\n\nLIVE SEARCH UNAVAILABLE NOTE: Live web search is offline right now (${tavilyResult?.shortNotice || 'search unavailable'}). Answer helpfully using general knowledge without inventing live URLs or claiming you searched the web.`
+            : '';
         const unclearRuleText = activeSavedMissionName
           ? `2. If topic_relation === "unclear" AND an active saved mission exists ("${activeSavedMissionName}"), set reply to ONE short clarifying question: "Is this about your ${activeSavedMissionName} mission or something new?" (NEVER return "unclear" for user self-introductions or greetings.)`
           : `2. No saved mission exists yet, so NEVER return topic_relation === "unclear"; treat unclear/fresh messages as "new_topic".`;
         const schemaInstructionText =
           baseInstruction +
+          offlineSearchRetryNote +
           `\n\nTOPIC SWITCHING & RESPONSE SCHEMA (CRITICAL):\nYou must return a valid JSON object matching the requested schema with:\n- topic_relation: "continues_current_topic" | "refers_to_saved_mission" | "new_topic" | "unclear"\n- topic_label: short 2-4 word label for the current topic (e.g., "Paradise Taxi Launch", "Restaurant Idea", "Personal Introduction")\n- use_mission_context: boolean — true ONLY when topic_relation is "continues_current_topic" or "refers_to_saved_mission" (e.g., user names the saved business or says "it", "that website", "improve it")\n- trigger_website_builder: boolean — set to true whenever the user asks to build, generate, view, open, or download a starter website OR confirms a website offer with "Yes", "Do it", "Generate it now", or asks "Where is the prototype now?"\n- standalone_question: the user's message rewritten as a self-contained question\n- reply: the full Markdown response to display to the user\n\nRULES:\n1. If topic_relation === "new_topic", answer the message independently on its own, NEVER attach or mention any active/saved mission context, and NEVER append unrelated follow-up offers (such as rewriting an earlier song/story with their hometown or applying changes to an earlier mission).\n${unclearRuleText}\n3. Only set topic_relation = "refers_to_saved_mission" and attach saved mission context when the user explicitly names a saved mission/business or clearly asks to continue, inspect, modify, or fix it.\n4. VOICE / SPELLING AMBIGUITY: If the prompt contains ambiguous phrasing (such as "eye competition" vs "AI competition"), briefly confirm both interpretations first instead of silently jumping to an unrelated past event.\n5. ZERO FAKE BRACKETED LINKS: NEVER write literal bracketed action text or fake links like [Open Preview], [Copy Link], [Download ...], [Download starter_website_prototype.html], or [Download HTML](#) in reply. Always refer to the rendered interactive card buttons in plain bold words (**Open Preview**, **Copy Link**, **Download HTML**) and set trigger_website_builder: true.\n6. EXECUTE IMMEDIATELY ON CONFIRMATION: When topic_relation === "continues_current_topic" and the user confirms with "Yes", "Do it", "Generate it now", or asks "Where is the prototype now?", set trigger_website_builder: true and state clearly that the interactive starter website preview is ready directly below — NEVER ask a second confirmation question.\n7. SELF-INTRODUCTIONS & GREETINGS (CRITICAL): Whenever the user greets you ("Hi", "Hello", "Good morning", "How are you?") or introduces themselves (e.g., "I am introducing myself...", "My name is...", "Nice to meet you", or a standalone personal name like "yinebia"), respond immediately as a warm, concise conversational bubble: 2 short paragraphs max (Paragraph 1: warm welcome in the second person, bolding **Name** if given; Paragraph 2: one brief friendly question asking how you can help today or what to call them). ALWAYS set topic_relation to "new_topic" (NEVER "unclear"), NEVER include bullet lists or "Just to make sure I help with the right thing", and NEVER trigger web search.`;
 
         const buildChatConfig = (useGoogleSearchTool: boolean) => {
@@ -7276,7 +7306,7 @@ ${UNTRUSTED_DATA_SECURITY_GUARD}`;
         let googleSearchUsedForAttempt = enableGoogleSearchForAttempt;
 
         const runAttemptWithConfig = async (useGoogleSearchTool: boolean) => {
-          const chat = ai!.chats.create({
+          const chat = activeAi.chats.create({
             model: activeModel,
             config: buildChatConfig(useGoogleSearchTool),
             history: sdkHistory,
@@ -8265,17 +8295,89 @@ app.post('/api/search', async (req, res) => {
           : result.httpStatus && result.httpStatus >= 400 && result.httpStatus < 600
           ? result.httpStatus
           : 502;
-      logApiError(
-        '/api/search',
-        status,
-        result.errorCategory || 'SEARCH_ERROR',
+      const safeReason = redactSecretLikeTokens(
         result.internalError || result.shortNotice || 'Tavily search failed'
       );
+      logApiError('/api/search', status, result.errorCategory || 'SEARCH_ERROR', safeReason);
+
+      const shouldFallbackToGemini = req.body?.fallbackToGemini !== false && canCallGemini();
+      if (shouldFallbackToGemini) {
+        const client = getAiClient();
+        if (client) {
+          try {
+            const genFallback = await runGeminiWithResilience({
+              ai: client,
+              operation: '/api/search/gemini-fallback',
+              primaryModel: 'gemini-3.5-flash-lite',
+              fallbackModel: 'gemini-4-hydrogen',
+              timeoutMs: Math.min(12000, EXTERNAL_CALL_TIMEOUT_MS),
+              fallbackTimeoutMs: Math.min(12000, EXTERNAL_CALL_TIMEOUT_MS),
+              maxTransientRetries: 1,
+              retryBeforeFailover: true,
+              execute: async (activeModel) => {
+                const resp = await client.models.generateContent({
+                  model: activeModel,
+                  contents: query.slice(0, 1200),
+                  config: {
+                    systemInstruction:
+                      'Live web search is unavailable right now. Answer the user query clearly and concisely using general knowledge only. Do NOT invent live URLs, citations, or claim you browsed the web. Note briefly that live search is offline.',
+                    thinkingConfig: {
+                      thinkingLevel:
+                        activeModel === 'gemini-3.5-flash-lite'
+                          ? ThinkingLevel.MINIMAL
+                          : ThinkingLevel.LOW,
+                    },
+                  },
+                });
+                return (resp.text || '').trim();
+              },
+            });
+            recordFallbackEvent({
+              operation: '/api/search',
+              tool: 'web_search',
+              reason: safeReason,
+              category: result.errorCategory || 'SEARCH_FAILOVER',
+              fallbackUsed: `GeminiFallback(${genFallback.modelUsed})`,
+            });
+            return res.json({
+              ok: true,
+              query: result.query,
+              provider: 'gemini-fallback',
+              searchOffline: true,
+              searchGrounded: false,
+              fallbackUsed: true,
+              sourceLabel: 'AI-generated draft',
+              answer: genFallback.result,
+              results: [],
+              notice:
+                result.shortNotice ||
+                'Live web search is unavailable right now; answered using Gemini general knowledge.',
+              tavilyError: {
+                errorCode: result.errorCategory || 'SEARCH_ERROR',
+                reason: safeReason,
+                statusCode: status,
+              },
+              modelUsed: genFallback.modelUsed,
+              executionTimeMs: genFallback.latencyMs,
+            });
+          } catch (fbErr: any) {
+            const fbClassified =
+              fbErr instanceof GeminiOperationError ? fbErr.classified : classifyGeminiError(fbErr);
+            logApiError(
+              '/api/search/gemini-fallback',
+              fbClassified.statusCode,
+              fbClassified.kind,
+              fbClassified.rawMessage
+            );
+          }
+        }
+      }
+
       return res.status(status).json({
         ok: false,
         error: result.shortNotice || 'Live web search is unavailable right now.',
         errorCode: result.errorCategory || 'SEARCH_ERROR',
-        reason: redactSecretLikeTokens(result.internalError || result.shortNotice || 'Tavily search failed'),
+        reason: safeReason,
         statusCode: status,
         results: [],
         diagnostic: result.headerDiagnostic,
