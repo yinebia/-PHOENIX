@@ -10,7 +10,7 @@ import {
   Globe,
 } from 'lucide-react';
 import type { ChatMessage, Mission } from '../types/agent';
-import { apiFetch } from '../services/workspaceService';
+import { apiFetch, parseApiJson } from '../services/workspaceService';
 
 type ChartScope = 'sessions' | 'queries';
 type ValueFilter = 'all' | 'high_value';
@@ -198,7 +198,7 @@ export const SearchPerformanceChart: React.FC<SearchPerformanceChartProps> = ({
     apiFetch('/api/chat/history', { method: 'GET' }, idToken)
       .then(async (res) => {
         if (!active || !res.ok) return;
-        const data = await res.json().catch(() => ({}));
+        const data = await parseApiJson<any>(res).catch(() => ({}));
         if (active && Array.isArray(data.history)) {
           setChatMessages(data.history);
         }

@@ -22,7 +22,10 @@ export const DEFAULT_TAVILY_MAX_CONCURRENCY = 2;
 export const DEFAULT_TAVILY_MAX_QUEUE_SIZE = 24;
 export const DEFAULT_TAVILY_QUEUE_WAIT_MS = 8_000;
 
-const DEFAULT_DATA_DIR = path.resolve(process.cwd(), '.phoenix-data');
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const DEFAULT_DATA_DIR = IS_SERVERLESS
+  ? path.join('/tmp', '.phoenix-data')
+  : path.resolve(process.cwd(), '.phoenix-data');
 const DEFAULT_USAGE_STORE_PATH = path.join(DEFAULT_DATA_DIR, 'tavily-usage.json');
 
 export interface TavilySearchInput {
@@ -255,52 +258,63 @@ function persistUsageState(): void {
   }
 }
 
-function getEffectiveDailyCap(): number {
-  const parsed = Number(process.env.TAVILY_DAILY_CAP);
-  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 100_000) {
+const warnedInvalidEnvVars = new Set<string>();
+
+export function parseBoundedIntEnv(
+  name: string,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === null) return fallback;
+  const cleaned = String(raw).trim().replace(/^['"]+|['"]+$/g, '').trim();
+  if (!cleaned) return fallback;
+  const parsed = Number(cleaned);
+  if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
     return Math.floor(parsed);
   }
-  return DEFAULT_TAVILY_DAILY_CAP;
+  if (!warnedInvalidEnvVars.has(name)) {
+    warnedInvalidEnvVars.add(name);
+    console.warn(
+      '[TAVILY_CONFIG_WARN]',
+      JSON.stringify({
+        envVar: name,
+        reason: `Invalid numeric value; using default ${fallback} (expected ${min}..${max}).`,
+        fallback,
+      })
+    );
+  }
+  return fallback;
+}
+
+function getEffectiveDailyCap(): number {
+  return parseBoundedIntEnv('TAVILY_DAILY_CAP', DEFAULT_TAVILY_DAILY_CAP, 1, 100_000);
 }
 
 function getEffectiveMonthlyCap(): number {
-  const parsed = Number(process.env.TAVILY_MONTHLY_CAP);
-  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 1_000_000) {
-    return Math.floor(parsed);
-  }
-  return DEFAULT_TAVILY_MONTHLY_CAP;
+  return parseBoundedIntEnv('TAVILY_MONTHLY_CAP', DEFAULT_TAVILY_MONTHLY_CAP, 1, 1_000_000);
 }
 
 function getEffectiveCacheTtlMs(): number {
-  const parsed = Number(process.env.TAVILY_CACHE_TTL_MS);
-  if (Number.isFinite(parsed) && parsed >= 1_000 && parsed <= 24 * 60 * 60 * 1000) {
-    return Math.floor(parsed);
-  }
-  return DEFAULT_TAVILY_CACHE_TTL_MS;
+  return parseBoundedIntEnv(
+    'TAVILY_CACHE_TTL_MS',
+    DEFAULT_TAVILY_CACHE_TTL_MS,
+    1_000,
+    24 * 60 * 60 * 1000
+  );
 }
 
 function getEffectiveMaxConcurrency(): number {
-  const parsed = Number(process.env.TAVILY_MAX_CONCURRENCY);
-  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 16) {
-    return Math.floor(parsed);
-  }
-  return DEFAULT_TAVILY_MAX_CONCURRENCY;
+  return parseBoundedIntEnv('TAVILY_MAX_CONCURRENCY', DEFAULT_TAVILY_MAX_CONCURRENCY, 1, 16);
 }
 
 function getEffectiveMaxQueueSize(): number {
-  const parsed = Number(process.env.TAVILY_MAX_QUEUE_SIZE);
-  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 200) {
-    return Math.floor(parsed);
-  }
-  return DEFAULT_TAVILY_MAX_QUEUE_SIZE;
+  return parseBoundedIntEnv('TAVILY_MAX_QUEUE_SIZE', DEFAULT_TAVILY_MAX_QUEUE_SIZE, 1, 200);
 }
 
 function getEffectiveQueueWaitMs(): number {
-  const parsed = Number(process.env.TAVILY_QUEUE_WAIT_MS);
-  if (Number.isFinite(parsed) && parsed >= 100 && parsed <= 30_000) {
-    return Math.floor(parsed);
-  }
-  return DEFAULT_TAVILY_QUEUE_WAIT_MS;
+  return parseBoundedIntEnv('TAVILY_QUEUE_WAIT_MS', DEFAULT_TAVILY_QUEUE_WAIT_MS, 100, 30_000);
 }
 
 function syncUsageWindows(): PersistedTavilyUsage {
@@ -1212,6 +1226,21 @@ export async function executeTavilySearchTool(
       const headerDiagnostic = getTavilyKeyDiagnostic({
         xApiKeyHeaderInjected: lastXApiKeyHeaderInjected,
       });
+      console.error(
+        '[TAVILY_API_ERROR]',
+        JSON.stringify({
+          service: 'tavily',
+          status: lastHttpStatus ?? 502,
+          category: lastCategory,
+          reason: lastErrorMsg,
+          attempts,
+          requestSent,
+          keyPresent: headerDiagnostic.tavilyKeyPresent,
+          keyFormatValid,
+          timestamp: new Date().toISOString(),
+        })
+      );
+
       recordDiagnostic({
         timestamp: new Date().toISOString(),
         query: cleanQuery,

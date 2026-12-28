@@ -67,7 +67,13 @@ export interface BusinessVisualCatalogueBundle {
   diagnostics: ImageDiagnosticRecord[];
 }
 
-const PUBLIC_ROOT = path.resolve(process.cwd(), 'public');
+const PUBLIC_ROOT = (() => {
+  const candidates = [
+    path.resolve(process.cwd(), 'public'),
+    path.resolve(process.cwd(), 'dist'),
+  ];
+  return candidates.find((dir) => fs.existsSync(dir)) || candidates[0];
+})();
 const recentImageDiagnostics: ImageDiagnosticRecord[] = [];
 
 export function getRecentImageAssetDiagnostics(): ImageDiagnosticRecord[] {

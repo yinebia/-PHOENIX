@@ -18,7 +18,10 @@ export const MAX_ARTIFACT_BYTES = 500_000;
 
 const ADMIN_EMAILS = new Set(['akakukoabel@gmail.com']);
 
-const DATA_DIR = path.resolve(process.cwd(), '.phoenix-data');
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const DATA_DIR = IS_SERVERLESS
+  ? path.join('/tmp', '.phoenix-data')
+  : path.resolve(process.cwd(), '.phoenix-data');
 const STORE_PATH = path.join(DATA_DIR, 'workspace.json');
 const SECRET_PATH = path.join(DATA_DIR, '.session-secret');
 const FIREBASE_CONFIG_PATH = path.resolve(process.cwd(), 'firebase-applet-config.json');
@@ -275,24 +278,37 @@ interface WorkspaceDatabase {
   chatClassificationLogs: ChatClassificationLogEntry[];
 }
 
-function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+function ensureDataDir(): boolean {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+    }
+    return true;
+  } catch (err: any) {
+    console.warn('[PHOENIX STORE] Storage directory unavailable; using in-memory state:', err?.message || err);
+    return false;
   }
 }
 
 function loadOrCreateSessionSecret(): string {
-  if (process.env.PHOENIX_SESSION_SECRET && process.env.PHOENIX_SESSION_SECRET.length >= 32) {
-    return process.env.PHOENIX_SESSION_SECRET;
+  const envSecret = process.env.PHOENIX_SESSION_SECRET?.trim();
+  if (envSecret && envSecret.length >= 32) {
+    return envSecret;
   }
-  ensureDataDir();
-  if (fs.existsSync(SECRET_PATH)) {
-    const existing = fs.readFileSync(SECRET_PATH, 'utf8').trim();
-    if (existing.length >= 32) return existing;
+  try {
+    if (ensureDataDir() && fs.existsSync(SECRET_PATH)) {
+      const existing = fs.readFileSync(SECRET_PATH, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const secret = crypto.randomBytes(32).toString('hex');
+    if (ensureDataDir()) {
+      fs.writeFileSync(SECRET_PATH, secret, { encoding: 'utf8', mode: 0o600 });
+    }
+    return secret;
+  } catch (err: any) {
+    console.warn('[PHOENIX STORE] Using ephemeral session secret (filesystem read-only):', err?.message || err);
+    return crypto.randomBytes(32).toString('hex');
   }
-  const secret = crypto.randomBytes(32).toString('hex');
-  fs.writeFileSync(SECRET_PATH, secret, { encoding: 'utf8', mode: 0o600 });
-  return secret;
 }
 
 const SESSION_SECRET = loadOrCreateSessionSecret();
@@ -323,9 +339,8 @@ function initFirebaseTokenVerifier(): void {
 initFirebaseTokenVerifier();
 
 function loadDb(): WorkspaceDatabase {
-  ensureDataDir();
-  if (fs.existsSync(STORE_PATH)) {
-    try {
+  try {
+    if (ensureDataDir() && fs.existsSync(STORE_PATH)) {
       const raw = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
       return {
         guests: raw.guests || {},
@@ -336,9 +351,9 @@ function loadDb(): WorkspaceDatabase {
           ? raw.chatClassificationLogs.slice(-200)
           : [],
       };
-    } catch {
-      // Recover cleanly if corrupted
     }
+  } catch (err: any) {
+    console.warn('[PHOENIX STORE] Starting with fresh in-memory state:', err?.message || err);
   }
   return { guests: {}, users: {}, feedback: {}, fallbackLogs: [], chatClassificationLogs: [] };
 }
@@ -346,10 +361,14 @@ function loadDb(): WorkspaceDatabase {
 let dbState: WorkspaceDatabase = loadDb();
 
 function persistDb(): void {
-  ensureDataDir();
-  const tmpPath = `${STORE_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(dbState, null, 2), { encoding: 'utf8', mode: 0o600 });
-  fs.renameSync(tmpPath, STORE_PATH);
+  try {
+    if (!ensureDataDir()) return;
+    const tmpPath = `${STORE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(dbState, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpPath, STORE_PATH);
+  } catch (err: any) {
+    console.warn('[PHOENIX STORE] Failed to persist workspace state (continuing in memory):', err?.message || err);
+  }
 }
 
 function pruneExpiredGuests(): void {

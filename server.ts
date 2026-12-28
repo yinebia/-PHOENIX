@@ -16,6 +16,7 @@ import {
   classifyGeminiError,
   createGeminiClient,
   getGeminiHealthSummary,
+  getGeminiKeyDiagnostic,
   isModelInCooldown,
   runGeminiWithResilience,
 } from './server/engine/geminiClient';
@@ -245,17 +246,55 @@ app.use(
 
 // Cross-Origin CSRF guard on cookie-authenticated API mutations
 app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
   if (!verifyMutationOrigin(req)) {
     return res.status(403).json({ error: 'Forbidden: cross-origin mutation rejected.' });
   }
   next();
 });
 
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+
+function redactSecretLikeTokens(text: string): string {
+  return String(text || '')
+    .replace(/tvly-[a-zA-Z0-9._-]+/g, '[redacted]')
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[redacted]')
+    .replace(/Bearer\s+[a-zA-Z0-9._-]+/gi, 'Bearer [redacted]')
+    .slice(0, 320);
+}
+
+function logApiError(
+  route: string,
+  status: number,
+  code: string,
+  reason: string,
+  extra?: Record<string, unknown>
+): void {
+  console.error(
+    '[PHOENIX_API_ERROR]',
+    JSON.stringify({
+      route,
+      status,
+      code,
+      reason: redactSecretLikeTokens(reason),
+      ...(extra || {}),
+      timestamp: new Date().toISOString(),
+    })
+  );
+}
+
 // Initialize Shared Gemini Client (Server-only; never exposed to browser)
-const ai: GoogleGenAI | null = createGeminiClient();
+let ai: GoogleGenAI | null = createGeminiClient();
+
+function getAiClient(): GoogleGenAI | null {
+  if (!ai) {
+    ai = createGeminiClient();
+  }
+  return ai;
+}
 
 function canCallGemini(): boolean {
-  return canCallAnyGeminiModel(ai);
+  return canCallAnyGeminiModel(getAiClient());
 }
 
 // Always-Ready Local Prototype Preview Store (serves /prototype/:missionId cleanly without claiming public deployment)
@@ -267,7 +306,9 @@ interface PrototypePreviewRecord {
   updatedAt: string;
 }
 
-const PROTOTYPE_STORE_FILE = path.resolve(__dirname, '.phoenix-prototypes.json');
+const PROTOTYPE_STORE_FILE = IS_SERVERLESS
+  ? path.join('/tmp', '.phoenix-prototypes.json')
+  : path.resolve(__dirname, '.phoenix-prototypes.json');
 const prototypePreviewStore = new Map<string, PrototypePreviewRecord>();
 
 function loadPrototypePreviewStore() {
@@ -744,12 +785,14 @@ app.get('/api/prototype/:missionId', handleServePrototypePreview);
 
 // Health & Tool Registry status endpoint
 app.get('/api/health', (_req, res) => {
-  const health = getGeminiHealthSummary(ai);
+  const health = getGeminiHealthSummary(getAiClient());
+  const keyDiag = getGeminiKeyDiagnostic();
   const tavily = getTavilyDailyStatus();
   res.json({
     status: 'online',
     agent: 'PHOENIX Core v3.8 — Autonomous Execution Agent (System Prompt V1)',
     ...health,
+    geminiKeyConfigured: keyDiag.configured,
     searchService: {
       envVarName: tavily.envVarName,
       configured: tavily.configured,
@@ -6775,6 +6818,16 @@ async function handleChatRequest(
     }
 
     if (!canCallGemini()) {
+      const keyDiag = getGeminiKeyDiagnostic();
+      const unavailableReason = !keyDiag.configured
+        ? keyDiag.reason
+        : 'Gemini model cooldown active';
+      logApiError(
+        streamMode ? '/api/chat-stream' : '/api/chat',
+        !keyDiag.configured ? 503 : 429,
+        !keyDiag.configured ? 'AUTH_CONFIG' : 'QUOTA_EXHAUSTED',
+        unavailableReason
+      );
       let searchUnavailableForFallback = wantsSearch;
       if (wantsSearch) {
         const tavilyQuery = (
@@ -6790,6 +6843,12 @@ async function handleChatRequest(
         const out = exec.output as TavilySearchResult | undefined;
         searchUnavailableForFallback = !(exec.status === 'SUCCESS' && out?.ok);
         if (searchUnavailableForFallback && out?.internalError) {
+          logApiError(
+            '/api/chat/tavily',
+            out.httpStatus || 502,
+            out.errorCategory || 'SEARCH_FAILOVER',
+            out.internalError
+          );
           recordFallbackEvent({
             operation: '/api/chat/tavily',
             tool: 'web_search',
@@ -6800,8 +6859,8 @@ async function handleChatRequest(
         }
       }
       return deliverChatFallback(
-        ai ? 'Gemini model cooldown active' : 'GEMINI_API_KEY not configured on server',
-        ai ? 'QUOTA_EXHAUSTED' : 'AUTH_CONFIG',
+        unavailableReason,
+        !keyDiag.configured ? 'AUTH_CONFIG' : 'QUOTA_EXHAUSTED',
         { searchUnavailable: searchUnavailableForFallback }
       );
     }
@@ -7014,6 +7073,12 @@ async function handleChatRequest(
       tavilyResult = (tavilyExec?.output || null) as TavilySearchResult | null;
 
       if (tavilyResult && !tavilyResult.ok && tavilyResult.internalError) {
+        logApiError(
+          streamMode ? '/api/chat-stream/tavily' : '/api/chat/tavily',
+          tavilyResult.httpStatus || 502,
+          tavilyResult.errorCategory || 'SEARCH_FAILOVER',
+          tavilyResult.internalError
+        );
         recordFallbackEvent({
           operation: '/api/chat/tavily',
           tool: 'web_search',
@@ -7021,7 +7086,7 @@ async function handleChatRequest(
           category: tavilyResult.errorCategory || 'SEARCH_FAILOVER',
           fallbackUsed: !isModelInCooldown('gemini-4-hydrogen')
             ? 'GoogleSearchGrounding'
-            : 'ConversationalGuidance',
+            : 'GeminiDirectAnswer',
         });
       }
     }
@@ -7762,6 +7827,12 @@ ${UNTRUSTED_DATA_SECURITY_GUARD}`;
   } catch (err: any) {
     const classified =
       err instanceof GeminiOperationError ? err.classified : classifyGeminiError(err);
+    logApiError(
+      streamMode ? '/api/chat-stream' : '/api/chat',
+      classified.statusCode,
+      classified.kind,
+      classified.rawMessage
+    );
     try {
       const actor = resolvedActor || (await resolveActor(req, res));
       const isEphemeral = Boolean(req.body?.ephemeral);
@@ -8086,7 +8157,10 @@ ${UNTRUSTED_DATA_SECURITY_GUARD}`;
       return sendChatResult(
         {
           error: classified.userMessage,
+          errorCode: classified.kind,
           errorCategory: classified.kind,
+          reason: redactSecretLikeTokens(classified.rawMessage),
+          statusCode: classified.statusCode,
           safeToRetry: classified.kind !== 'AUTH_CONFIG',
         },
         classified.statusCode
@@ -8151,6 +8225,170 @@ app.get('/api/feedback/:missionId', async (req, res) => {
     });
   } catch (err: any) {
     return res.status(err?.statusCode || 401).json({ error: err?.message || 'Unauthorized' });
+  }
+});
+
+// Dedicated Serverless Live Web Search Endpoint (Tavily — server-side env only)
+app.post('/api/search', async (req, res) => {
+  try {
+    await resolveActor(req, res);
+    const query = String(req.body?.query || '').trim();
+    if (!query) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Search query is required.',
+        errorCode: 'INVALID_QUERY',
+        statusCode: 400,
+      });
+    }
+    const maxResultsRaw = Number(req.body?.maxResults);
+    const maxResults =
+      Number.isFinite(maxResultsRaw) && maxResultsRaw >= 1
+        ? Math.min(10, Math.floor(maxResultsRaw))
+        : 5;
+    const searchDepth = req.body?.searchDepth === 'advanced' ? 'advanced' : 'basic';
+    const includeAnswer = req.body?.includeAnswer !== false;
+
+    const result = await executeTavilySearchTool({
+      query: query.slice(0, 320),
+      maxResults,
+      searchDepth,
+      includeAnswer,
+    });
+
+    if (!result.ok) {
+      const status =
+        result.errorCategory === 'UNCONFIGURED'
+          ? 503
+          : result.errorCategory === 'DAILY_CAP_REACHED' || result.errorCategory === 'MONTHLY_CAP_REACHED'
+          ? 429
+          : result.httpStatus && result.httpStatus >= 400 && result.httpStatus < 600
+          ? result.httpStatus
+          : 502;
+      logApiError(
+        '/api/search',
+        status,
+        result.errorCategory || 'SEARCH_ERROR',
+        result.internalError || result.shortNotice || 'Tavily search failed'
+      );
+      return res.status(status).json({
+        ok: false,
+        error: result.shortNotice || 'Live web search is unavailable right now.',
+        errorCode: result.errorCategory || 'SEARCH_ERROR',
+        reason: redactSecretLikeTokens(result.internalError || result.shortNotice || 'Tavily search failed'),
+        statusCode: status,
+        results: [],
+        diagnostic: result.headerDiagnostic,
+      });
+    }
+
+    return res.json({
+      ok: true,
+      query: result.query,
+      answer: result.answer,
+      results: result.results,
+      retrievedDate: result.retrievedDate,
+      sourceLabel: result.sourceLabel,
+      cached: result.cached,
+      executionTimeMs: result.executionTimeMs,
+    });
+  } catch (err: any) {
+    const status = Number(err?.statusCode) || 500;
+    const reason = redactSecretLikeTokens(err?.message || 'Search handler error');
+    logApiError('/api/search', status, 'SEARCH_HANDLER_ERROR', reason);
+    return res.status(status).json({
+      ok: false,
+      error: reason,
+      errorCode: 'SEARCH_HANDLER_ERROR',
+      reason,
+      statusCode: status,
+    });
+  }
+});
+
+// Dedicated Serverless Gemini Generation Endpoint (server-side GEMINI_API_KEY only)
+app.post('/api/generate', async (req, res) => {
+  try {
+    await resolveActor(req, res);
+    const prompt = String(req.body?.prompt || '').trim();
+    if (!prompt) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Prompt is required.',
+        errorCode: 'INVALID_PROMPT',
+        statusCode: 400,
+      });
+    }
+    const client = getAiClient();
+    const keyDiag = getGeminiKeyDiagnostic();
+    if (!client || !keyDiag.configured) {
+      logApiError('/api/generate', 503, 'AUTH_CONFIG', keyDiag.reason);
+      return res.status(503).json({
+        ok: false,
+        error: keyDiag.reason,
+        errorCode: 'AUTH_CONFIG',
+        reason: keyDiag.reason,
+        statusCode: 503,
+      });
+    }
+
+    const requestedModel: FreeTierGeminiModel =
+      req.body?.model === 'gemini-4-hydrogen' ? 'gemini-4-hydrogen' : 'gemini-3.5-flash-lite';
+    const fallbackModel: FreeTierGeminiModel =
+      requestedModel === 'gemini-4-hydrogen' ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen';
+    const systemInstruction =
+      typeof req.body?.systemInstruction === 'string' && req.body.systemInstruction.trim()
+        ? sanitizeUntrustedText(req.body.systemInstruction.trim().slice(0, 4000))
+        : undefined;
+
+    const genExec = await runGeminiWithResilience({
+      ai: client,
+      operation: '/api/generate',
+      primaryModel: requestedModel,
+      fallbackModel,
+      timeoutMs: Math.min(18000, EXTERNAL_CALL_TIMEOUT_MS),
+      fallbackTimeoutMs: Math.min(14000, EXTERNAL_CALL_TIMEOUT_MS),
+      maxTransientRetries: 1,
+      retryBeforeFailover: true,
+      execute: async (activeModel) => {
+        const config: any = {
+          thinkingConfig: {
+            thinkingLevel:
+              activeModel === 'gemini-3.5-flash-lite'
+                ? ThinkingLevel.MINIMAL
+                : ThinkingLevel.LOW,
+          },
+        };
+        if (systemInstruction) {
+          config.systemInstruction = systemInstruction;
+        }
+        const response = await client.models.generateContent({
+          model: activeModel,
+          contents: prompt.slice(0, 24000),
+          config,
+        });
+        return (response.text || '').trim();
+      },
+    });
+
+    return res.json({
+      ok: true,
+      text: genExec.result,
+      modelUsed: genExec.modelUsed,
+      latencyMs: genExec.latencyMs,
+    });
+  } catch (err: any) {
+    const classified =
+      err instanceof GeminiOperationError ? err.classified : classifyGeminiError(err);
+    logApiError('/api/generate', classified.statusCode, classified.kind, classified.rawMessage);
+    return res.status(classified.statusCode).json({
+      ok: false,
+      error: classified.userMessage,
+      errorCode: classified.kind,
+      reason: redactSecretLikeTokens(classified.rawMessage),
+      statusCode: classified.statusCode,
+      safeToRetry: classified.kind !== 'AUTH_CONFIG',
+    });
   }
 });
 
@@ -9080,4 +9318,18 @@ process.on('unhandledRejection', (reason) => {
   console.warn('[PHOENIX SERVER] Unhandled promise rejection prevented crash:', reason);
 });
 
-startServer();
+// Ensure unknown /api/* requests always return JSON 404 (never index.html)
+app.all('/api/*', (req, res) => {
+  return res.status(404).json({
+    ok: false,
+    error: `API endpoint not found: ${req.method} ${req.path}`,
+    errorCode: 'NOT_FOUND',
+    statusCode: 404,
+  });
+});
+
+if (!IS_SERVERLESS) {
+  startServer();
+}
+
+export default app;

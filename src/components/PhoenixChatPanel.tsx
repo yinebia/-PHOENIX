@@ -36,7 +36,7 @@ import {
   Mission,
   ResponseFeedbackRating,
 } from '../types/agent';
-import { apiFetch, syncBackendChatState } from '../services/workspaceService';
+import { apiFetch, parseApiJson, syncBackendChatState } from '../services/workspaceService';
 import {
   loadLocalPrototypeHtml,
   mergeChatMemoryStates,
@@ -253,7 +253,7 @@ export const PhoenixChatPanel: React.FC<PhoenixChatPanelProps> = ({
       }
       try {
         const res = await apiFetch('/api/chat/history', { method: 'GET' }, idToken);
-        const data = await res.json();
+        const data = await parseApiJson<any>(res);
         if (!active) return;
         if (res.ok) {
           const backendState: ChatMemoryState = {
@@ -442,7 +442,7 @@ export const PhoenixChatPanel: React.FC<PhoenixChatPanelProps> = ({
         conversationContextRef.current = undefined;
         onClearChatState?.(clearedAt);
       } else {
-        const data = await res.json();
+        const data = await parseApiJson<any>(res).catch(() => ({}));
         setErrorMsg(toFriendlyChatError(data.error));
       }
     } catch (err: any) {
@@ -675,7 +675,7 @@ export const PhoenixChatPanel: React.FC<PhoenixChatPanelProps> = ({
       );
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
+        const data = await parseApiJson<any>(res).catch(() => ({}));
         setErrorMsg(toFriendlyChatError(data.error));
         setCanRetryError(data.safeToRetry !== false && res.status !== 401 && res.status !== 403);
         setFailedRetryText(trimmed);
@@ -760,7 +760,7 @@ export const PhoenixChatPanel: React.FC<PhoenixChatPanelProps> = ({
           });
         }
       } else {
-        const data = await res.json();
+        const data = await parseApiJson<any>(res);
         applyCompletedPayload(data);
       }
     } catch (err: any) {
@@ -796,7 +796,7 @@ export const PhoenixChatPanel: React.FC<PhoenixChatPanelProps> = ({
         idToken
       );
       if (res.ok) {
-        const data = await res.json().catch(() => ({}));
+        const data = await parseApiJson<any>(res).catch(() => ({}));
         if (Array.isArray(data.history)) {
           if (data.conversationContext && typeof data.conversationContext === 'object') {
             conversationContextRef.current = data.conversationContext;

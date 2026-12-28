@@ -80,9 +80,62 @@ const modelStates: Record<FreeTierGeminiModel, InternalModelState> = {
   },
 };
 
+export function normalizeGeminiApiKey(raw: string | undefined): {
+  apiKey: string;
+  configured: boolean;
+  reason: string;
+} {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .replace(/[\r\n]+/g, '')
+    .trim();
+  if (!cleaned) {
+    return {
+      apiKey: '',
+      configured: false,
+      reason: 'GEMINI_API_KEY is missing or blank in server environment variables.',
+    };
+  }
+  if (/^(my_|your_|replace|placeholder|changeme|example|none|null|undefined)/i.test(cleaned) || /\s/.test(cleaned)) {
+    return {
+      apiKey: '',
+      configured: false,
+      reason: 'GEMINI_API_KEY appears to be a placeholder or contains whitespace.',
+    };
+  }
+  return {
+    apiKey: cleaned,
+    configured: true,
+    reason: 'configured',
+  };
+}
+
+export function getGeminiKeyDiagnostic(): {
+  envVarName: 'GEMINI_API_KEY';
+  configured: boolean;
+  reason: string;
+} {
+  const check = normalizeGeminiApiKey(process.env.GEMINI_API_KEY);
+  return {
+    envVarName: 'GEMINI_API_KEY',
+    configured: check.configured,
+    reason: check.reason,
+  };
+}
+
 export function createGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
+  const { apiKey, configured, reason } = normalizeGeminiApiKey(process.env.GEMINI_API_KEY);
+  if (!configured || !apiKey) {
+    console.error('[PHOENIX_API_ERROR]', JSON.stringify({
+      service: 'gemini',
+      code: 'AUTH_CONFIG',
+      status: 503,
+      reason,
+      timestamp: new Date().toISOString(),
+    }));
+    return null;
+  }
   return new GoogleGenAI({
     apiKey,
     httpOptions: {

@@ -101,13 +101,49 @@ function isRetryableOnNetworkFailure(url: string, method: string): boolean {
   return false;
 }
 
+function normalizeApiUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+    throw new Error('Invalid request URL.');
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('Unsupported request URL protocol.');
+    }
+    return parsed.toString();
+  }
+  // Normalize accidental leading double slashes (Safari treats "//api/..." as a protocol-relative host)
+  if (trimmed.startsWith('//')) {
+    return `/${trimmed.replace(/^\/+/, '')}`;
+  }
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+}
+
+function sanitizeHeaderValue(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[\r\n\u0000-\u001F\u007F]/g, '')
+    .replace(/[^\x20-\x7E]/g, '')
+    .trim();
+}
+
 export async function parseApiJson<T = any>(res: Response): Promise<T> {
-  const raw = await res.text();
+  let raw = '';
+  try {
+    raw = await res.text();
+  } catch {
+    throw new Error(`Unable to read server response (HTTP ${res.status}).`);
+  }
   if (!raw) return {} as T;
   const trimmed = raw.trim();
-  if (trimmed.startsWith('<')) {
+  if (!trimmed) return {} as T;
+  const contentType = (res.headers?.get('content-type') || '').toLowerCase();
+  if (
+    trimmed.startsWith('<') ||
+    (contentType.includes('text/html') && !trimmed.startsWith('{') && !trimmed.startsWith('['))
+  ) {
     throw new Error(
-      `Server returned a temporary warmup page (HTTP ${res.status}). Please retry in a moment.`
+      `API endpoint returned HTML instead of JSON (HTTP ${res.status}). Check serverless /api routing.`
     );
   }
   try {
@@ -122,16 +158,35 @@ export async function apiFetch(
   options: RequestInit = {},
   idToken?: string | null
 ): Promise<Response> {
-  const method = (options.method || 'GET').toUpperCase();
-  const headers = new Headers(options.headers || {});
+  const safeUrl = normalizeApiUrl(url);
+  const method = String(options.method || 'GET').toUpperCase();
+  const headers = new Headers();
+
+  if (options.headers) {
+    const incoming = new Headers(options.headers);
+    incoming.forEach((value, key) => {
+      const cleanVal = sanitizeHeaderValue(value);
+      if (cleanVal) {
+        try {
+          headers.set(key, cleanVal);
+        } catch {
+          // Skip malformed header values rather than throwing Safari DOMException
+        }
+      }
+    });
+  }
+
   if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
     headers.set('Content-Type', 'application/json');
   }
   if (idToken) {
-    headers.set('Authorization', `Bearer ${idToken}`);
+    const cleanToken = sanitizeHeaderValue(idToken);
+    if (cleanToken) {
+      headers.set('Authorization', `Bearer ${cleanToken}`);
+    }
   }
   // Always attach current guest token when available so sign-in/migration can inspect pending guest work
-  const guestToken = getStoredGuestToken();
+  const guestToken = sanitizeHeaderValue(getStoredGuestToken());
   if (guestToken) {
     headers.set('x-phoenix-guest-token', guestToken);
   }
@@ -144,18 +199,19 @@ export async function apiFetch(
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
-      const res = await fetch(url, {
+      const res = await fetch(safeUrl, {
         ...options,
+        method,
         headers,
         credentials: 'include',
       });
 
-      const contentType = res.headers.get('content-type') || '';
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
       const isProxyWarmup =
         res.status === 502 ||
         res.status === 503 ||
         res.status === 504 ||
-        (url.startsWith('/api/') && contentType.includes('text/html'));
+        (safeUrl.startsWith('/api/') && contentType.includes('text/html'));
 
       if (isProxyWarmup && attempt < maxRetries && !options.signal?.aborted) {
         await new Promise((r) => setTimeout(r, retryDelays[attempt] || 1000));
@@ -167,7 +223,7 @@ export async function apiFetch(
       if (
         attempt < maxRetries &&
         !options.signal?.aborted &&
-        isRetryableOnNetworkFailure(url, method) &&
+        isRetryableOnNetworkFailure(safeUrl, method) &&
         isTransientNetworkError(err)
       ) {
         await new Promise((r) => setTimeout(r, retryDelays[attempt] || 1000));
@@ -177,8 +233,9 @@ export async function apiFetch(
     }
   }
 
-  return fetch(url, {
+  return fetch(safeUrl, {
     ...options,
+    method,
     headers,
     credentials: 'include',
   });
@@ -186,7 +243,7 @@ export async function apiFetch(
 
 export async function fetchSessionState(idToken?: string | null): Promise<WorkspaceSessionState> {
   const res = await apiFetch('/api/session', { method: 'GET' }, idToken);
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to inspect workspace session.');
   }
@@ -200,11 +257,10 @@ export async function resetGuestSession(): Promise<{
   guestToken: string;
   guestTrial: GuestTrialInfo;
 }> {
-  const res = await fetch('/api/session/reset-guest', {
+  const res = await apiFetch('/api/session/reset-guest', {
     method: 'POST',
-    credentials: 'include',
   });
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to rotate guest session.');
   }
@@ -219,7 +275,7 @@ export async function fetchBackendMissions(idToken?: string | null): Promise<{
   guestTrial: GuestTrialInfo | null;
 }> {
   const res = await apiFetch('/api/workspace/missions', { method: 'GET' }, idToken);
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to load workspace missions.');
   }
@@ -259,7 +315,7 @@ export async function saveBackendMission(
     },
     idToken
   );
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to persist mission to backend workspace.');
   }
@@ -276,7 +332,7 @@ export async function deleteBackendMission(
     idToken
   );
   if (!res.ok && res.status !== 404) {
-    const data = await res.json().catch(() => ({}));
+    const data = await parseApiJson<any>(res).catch(() => ({}));
     throw new Error(data?.error || 'Failed to delete mission.');
   }
 }
@@ -305,7 +361,7 @@ export async function migrateGuestBackend(
     },
     idToken
   );
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to transfer guest workspace.');
   }
@@ -331,7 +387,7 @@ export async function finalizeGuestMigrationBackend(
     idToken
   );
   if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
+    const data = await parseApiJson<any>(res).catch(() => ({}));
     throw new Error(data?.error || 'Failed to finalize guest migration cleanup.');
   }
 }
@@ -363,7 +419,7 @@ export async function saveBackendPreferences(
     },
     idToken
   );
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to save workspace preferences.');
   }
@@ -377,14 +433,14 @@ export async function discardGuestBackend(idToken: string): Promise<void> {
     idToken
   );
   if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
+    const data = await parseApiJson<any>(res).catch(() => ({}));
     throw new Error(data?.error || 'Failed to clear guest session.');
   }
 }
 
 export async function fetchAdminOverview(idToken: string): Promise<AdminAggregateOverview> {
   const res = await apiFetch('/api/admin/overview', { method: 'GET' }, idToken);
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Admin access denied.');
   }
@@ -401,7 +457,7 @@ export async function fetchTavilyDiagnostic(
   }
 > {
   const res = await apiFetch('/api/diagnostics/tavily', { method: 'GET' }, idToken);
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Unable to verify Tavily search header diagnostic.');
   }
@@ -420,7 +476,7 @@ export async function runAdminSearchTest(
     },
     idToken
   );
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Unable to run admin search status check.');
   }
@@ -974,7 +1030,7 @@ export async function fetchBackendChatState(
   idToken?: string | null
 ): Promise<ChatMemoryState> {
   const res = await apiFetch('/api/chat/history', { method: 'GET' }, idToken);
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to load chat history.');
   }
@@ -1004,7 +1060,7 @@ export async function syncBackendChatState(
     },
     idToken
   );
-  const data = await res.json();
+  const data = await parseApiJson<any>(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to synchronize chat memory.');
   }

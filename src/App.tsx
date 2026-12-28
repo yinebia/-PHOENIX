@@ -1427,7 +1427,7 @@ export default function App() {
 
       if (activeRunIdRef.current !== runId) return;
 
-      const verifyData = await verifyRes.json();
+      const verifyData = await parseApiJson<any>(verifyRes);
       const verifyMs = Date.now() - verifyStart;
       activeMission.report = verifyData.report;
       if (verifyData.report?.performanceMetrics) {
@@ -1733,8 +1733,8 @@ export default function App() {
         );
 
         const contentType = (res.headers.get('content-type') || '').toLowerCase();
-        if (!res.body || contentType.includes('application/json')) {
-          const body = await res.json();
+        if (!res.body || contentType.includes('application/json') || contentType.includes('text/html')) {
+          const body = await parseApiJson<any>(res);
           return { httpStatus: res.status, ...body };
         }
 
@@ -1956,7 +1956,7 @@ export default function App() {
                   },
                   idToken
                 );
-                recoverData = await recRes.json();
+                recoverData = await parseApiJson<any>(recRes);
               } catch {}
 
               if (activeRunIdRef.current !== runId) {
@@ -2710,7 +2710,7 @@ export default function App() {
           idToken
         );
         if (res.ok) {
-          resolvedStepData = await res.json();
+          resolvedStepData = await parseApiJson<any>(res);
         }
       } catch {
         // Offline client-side estimate fallback below ensures mission never stalls
@@ -2936,7 +2936,7 @@ export default function App() {
         },
         idToken
       );
-      const data = await res.json();
+      const data = await parseApiJson<any>(res);
       if (!res.ok || data.status === 'FAILED' || !data.artifactPayload?.content) {
         throw new Error(data.error || 'Website prototype step did not return HTML content');
       }

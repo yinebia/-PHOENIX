@@ -71,7 +71,7 @@ import { ProofSourcesScorecard } from './ProofSourcesScorecard';
 import { GoogleBusinessConnectCard } from './GoogleBusinessConnectCard';
 import { UnboxedProse, cleanGroundedProseForDisplay, markdownToCleanPlainText } from './UnboxedProse';
 import { downloadFullLaunchBundle } from '../utils/launchBundle';
-import { apiFetch } from '../services/workspaceService';
+import { apiFetch, parseApiJson } from '../services/workspaceService';
 import { toFriendlyChatError, toFriendlyCustomerError, toFriendlyRecoveryNote } from '../utils/customerMessages';
 import { SourceLabel, inferArtifactSourceLabel, inferTaskSourceLabel } from './SourceLabel';
 import { AiDisclaimerFooter } from './AiDisclaimerFooter';
@@ -430,7 +430,7 @@ export const ExecutionMonitor: React.FC<ExecutionMonitorProps> = ({
         },
         idToken
       );
-      const data = await res.json();
+      const data = await parseApiJson<any>(res);
       if (!res.ok) {
         setCompanionError(toFriendlyChatError(data?.error));
         setFailedCompanionPrompt(trimmed);
